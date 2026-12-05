@@ -82,6 +82,17 @@ final public class VxHub : NSObject, @unchecked Sendable{
     private var _initStartTime: CFAbsoluteTime = 0
     internal var startupTimeMs: Int?
 
+    // Offline start: last-known state on disk, and a cold start that can be retried.
+    private var _lastKnownStateStore: VxLastKnownStateStore?
+    private var _coldStartState: VxColdStartState = .notStarted
+    private var _coldStartWaiters: [@Sendable (VxColdStartState) -> Void] = []
+    /// nil until the current reachability monitor reported once, so its first report is not a "reconnect".
+    private var _lastReportedConnectivity: Bool?
+    private var _reconnectedDuringColdStart = false
+    private var _didSetUpThirdParties = false
+    /// Tests replace the network part of a cold start with this.
+    internal var coldStartRegistrationOverride: (@Sendable (_ isRetry: Bool) -> Void)?
+
     // MARK: - Thread-safe public properties
     public internal(set) var config: VxHubConfig? {
         get { stateQueue.sync { _config } }
@@ -95,21 +106,35 @@ final public class VxHub : NSObject, @unchecked Sendable{
         get { stateQueue.sync { _deviceConfig } }
         set { stateQueue.sync { _deviceConfig = newValue } }
     }
+    // Premium, balance and remote config are written through to the last-known state
+    // store (once `initialize` named the hub), so an offline start answers with them.
     public internal(set) var remoteConfig: [String: Any] {
         get { stateQueue.sync { _remoteConfig } }
-        set { stateQueue.sync { _remoteConfig = newValue } }
+        set {
+            let encoded = VxLastKnownStateStore.encode(remoteConfig: newValue)
+            stateQueue.sync {
+                _remoteConfig = newValue
+                if let encoded { _lastKnownStateStore?.save(remoteConfigData: encoded) }
+            }
+        }
     }
     public var isPremium: Bool {
         get { stateQueue.sync { _isPremium } }
         set {
-            stateQueue.sync { _isPremium = newValue }
+            stateQueue.sync {
+                _isPremium = newValue
+                _lastKnownStateStore?.save(isPremium: newValue)
+            }
             NotificationCenter.default.post(name: .vxHubStateDidChange, object: nil)
         }
     }
     public var balance: Int {
         get { stateQueue.sync { _balance } }
         set {
-            stateQueue.sync { _balance = newValue }
+            stateQueue.sync {
+                _balance = newValue
+                _lastKnownStateStore?.save(balance: newValue)
+            }
             NotificationCenter.default.post(name: .vxHubStateDidChange, object: nil)
         }
     }
@@ -145,6 +170,7 @@ final public class VxHub : NSObject, @unchecked Sendable{
             _initStartTime = CFAbsoluteTimeGetCurrent()
             VxProviderRegistry.shared.autoRegister()
             self.config = config
+            self.restoreLastKnownState(for: config)
             self.delegate = delegate
             self.launchOptions = launchOptions
             self.configureHub(application: application)
@@ -156,6 +182,7 @@ final public class VxHub : NSObject, @unchecked Sendable{
         sceneOptions: UIScene.ConnectionOptions?) {
             VxProviderRegistry.shared.autoRegister()
             self.config = config
+            self.restoreLastKnownState(for: config)
             self.delegate = delegate
             self.configureHub(application: nil)
         }
@@ -165,6 +192,7 @@ final public class VxHub : NSObject, @unchecked Sendable{
         delegate: VxHubDelegate?) {
             VxProviderRegistry.shared.autoRegister()
             self.config = config
+            self.restoreLastKnownState(for: config)
             self.delegate = delegate
             self.configureHub()
         }
@@ -263,6 +291,10 @@ final public class VxHub : NSObject, @unchecked Sendable{
         return ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"] != nil
     }
     
+    /// Warm start: re-registers the device. If the cold start (`initialize`) failed —
+    /// typically an offline launch — this retries it instead: on success the delegate
+    /// gets `vxHubDidInitialize()` (as from a normal cold start), and `completion`
+    /// receives the result.
     public func start(restoreTransactions: Bool = false,completion: (@Sendable(Bool) -> Void)? = nil) {
         self.startHub(restoreTransactions: restoreTransactions ,completion: completion)
     }
@@ -868,6 +900,7 @@ final public class VxHub : NSObject, @unchecked Sendable{
     
     //MARK: - Reachability Helpers
     public func setupReachability() {
+        stateQueue.sync { _lastReportedConnectivity = nil }
         reachabilityManager = VxReachabilityManager()
         self.isConnectedToInternet = reachabilityManager?.isConnected ?? false
         reachabilityManager?.delegate = self
@@ -1623,11 +1656,177 @@ internal extension VxHub {
         self.isPremium = deviceInfo?.deviceProfile?.premiumStatus == true
         self.balance = deviceInfo?.deviceProfile?.balance ?? 0
     }
+
+    // MARK: - Last-known state
+
+    func restoreLastKnownState(for config: VxHubConfig) {
+        restoreLastKnownState(from: VxLastKnownStateStore(hubId: config.hubId, environment: config.environment))
+    }
+
+    /// Starts writing premium, balance and remote config to `store`, and — unless the
+    /// backend already answered in this process — loads what it holds. Runs before any
+    /// network call, so offline `isPremium` / `balance` are the last known values
+    /// rather than false / 0.
+    func restoreLastKnownState(from store: VxLastKnownStateStore) {
+        let snapshot = store.load()
+        let restored: Bool = stateQueue.sync {
+            _lastKnownStateStore = store
+            // A register answer in this process is newer than anything on disk.
+            guard _deviceInfo == nil else { return false }
+            if let isPremium = snapshot.isPremium { _isPremium = isPremium }
+            if let balance = snapshot.balance { _balance = balance }
+            if let remoteConfig = snapshot.remoteConfig { _remoteConfig = remoteConfig }
+            return snapshot.isPremium != nil || snapshot.balance != nil || snapshot.remoteConfig != nil
+        }
+        guard restored else { return }
+        VxLogger.shared.info("Restored last-known state: premium=\(snapshot.isPremium.map(String.init) ?? "-"), balance=\(snapshot.balance.map(String.init) ?? "-")")
+        NotificationCenter.default.post(name: .vxHubStateDidChange, object: nil)
+    }
+
+    // MARK: - Cold start state
+
+    var coldStartState: VxColdStartState {
+        stateQueue.sync { _coldStartState }
+    }
+
+    /// Marks a cold start as running. False when one already is: the caller joins it
+    /// instead of registering the device a second time.
+    func beginColdStart() -> Bool {
+        stateQueue.sync {
+            guard _coldStartState != .running else { return false }
+            _coldStartState = .running
+            _reconnectedDuringColdStart = false
+            return true
+        }
+    }
+
+    /// Records how a cold start ended and answers everyone waiting for it. If the
+    /// network came back while a failing attempt was running, one more attempt follows.
+    func finishColdStart(_ state: VxColdStartState) {
+        let (waiters, retryOnce): ([@Sendable (VxColdStartState) -> Void], Bool) = stateQueue.sync {
+            _coldStartState = state
+            let waiters = _coldStartWaiters
+            _coldStartWaiters = []
+            let retryOnce = state == .failed && _reconnectedDuringColdStart
+            _reconnectedDuringColdStart = false
+            return (waiters, retryOnce)
+        }
+        waiters.forEach { $0(state) }
+        if retryOnce {
+            // After the failure callback the caller is about to deliver.
+            DispatchQueue.main.async { [weak self] in
+                self?.retryFailedColdStart(trigger: "network returned during the last attempt")
+            }
+        }
+    }
+
+    /// Adds a waiter to the running cold start. False when none is running.
+    func addColdStartWaiter(_ waiter: @escaping @Sendable (VxColdStartState) -> Void) -> Bool {
+        stateQueue.sync {
+            guard _coldStartState == .running else { return false }
+            _coldStartWaiters.append(waiter)
+            return true
+        }
+    }
+
+    /// Claims a failed cold start for a retry. Only one caller wins; `waiter` (if any)
+    /// hears how the retry ends.
+    func claimColdStartRetry(waiter: (@Sendable (VxColdStartState) -> Void)? = nil) -> Bool {
+        stateQueue.sync {
+            guard _coldStartState == .failed else { return false }
+            _coldStartState = .running
+            _reconnectedDuringColdStart = false
+            if let waiter { _coldStartWaiters.append(waiter) }
+            return true
+        }
+    }
+
+    /// Re-runs a cold start that failed (an offline launch). Does nothing unless the last
+    /// one failed, so it can never repeat a successful start or run twice at once.
+    @discardableResult
+    func retryFailedColdStart(trigger: String, waiter: (@Sendable (VxColdStartState) -> Void)? = nil) -> Bool {
+        guard claimColdStartRetry(waiter: waiter) else { return false }
+        VxLogger.shared.info("Retrying VxHub initialization (\(trigger))")
+        if let override = coldStartRegistrationOverride {
+            override(true)
+        } else if deviceConfig == nil {
+            setDeviceConfig { [weak self] in self?.registerForColdStart(isRetry: true) }
+        } else {
+            DispatchQueue.main.async { [weak self] in self?.registerForColdStart(isRetry: true) }
+        }
+        return true
+    }
+
+    /// Reachability reported a status. A switch from offline to online retries a failed
+    /// cold start once; during a running one it arms a single retry should that fail.
+    func handleConnectivityChange(isConnected: Bool) {
+        let cameBack: Bool = stateQueue.sync {
+            let previous = _lastReportedConnectivity
+            _lastReportedConnectivity = isConnected
+            guard previous == false, isConnected else { return false }
+            if _coldStartState == .running { _reconnectedDuringColdStart = true }
+            return true
+        }
+        if cameBack {
+            retryFailedColdStart(trigger: "network restored")
+        }
+    }
+
+    /// Runs `body` (the async cold start) recording how it ended, so `start()` and a
+    /// returning network can retry a failure. If a cold start is already running (a
+    /// retry, or a second initialize), waits for that one instead of registering twice.
+    func runColdStartAsync(_ body: () async throws -> VxHubInitResult) async throws -> VxHubInitResult {
+        guard beginColdStart() else {
+            return try await awaitRunningColdStart()
+        }
+        do {
+            let result = try await body()
+            switch result {
+            case .success: finishColdStart(.succeeded)
+            case .banned: finishColdStart(.banned)
+            case .forceUpdateRequired: finishColdStart(.forceUpdateRequired)
+            }
+            return result
+        } catch {
+            finishColdStart(.failed)
+            throw error
+        }
+    }
+
+    private func awaitRunningColdStart() async throws -> VxHubInitResult {
+        let state: VxColdStartState = await withCheckedContinuation { continuation in
+            let waiting = addColdStartWaiter { state in continuation.resume(returning: state) }
+            if !waiting { continuation.resume(returning: coldStartState) }
+        }
+        switch state {
+        case .succeeded: return .success
+        case .banned: return .banned
+        case .forceUpdateRequired: return .forceUpdateRequired
+        case .notStarted, .running, .failed:
+            throw VxHubError.unknown("VxHub initialization failed; it is retried on the next start() or when the network returns")
+        }
+    }
+}
+
+/// Where the cold start (`initialize`) is. Lets `start()` and a returning network retry
+/// one that failed, and keeps them from repeating one that succeeded.
+enum VxColdStartState: Equatable, Sendable {
+    case notStarted
+    case running
+    case failed
+    case succeeded
+    case banned
+    case forceUpdateRequired
 }
 
 private extension VxHub {
     #if canImport(UIKit)
     private func configureHub(application: UIApplication? = nil, scene: UIScene? = nil) { // { Cold Start } Only for didFinishLaunchingWithOptions
+        // One cold start at a time: a second initialize (or a retry) joins the running one.
+        guard beginColdStart() else {
+            VxLogger.shared.info("VxHub initialization is already running")
+            return
+        }
         self.setDeviceConfig { [weak self] in
             guard let self else { return }
 
@@ -1640,74 +1839,72 @@ private extension VxHub {
                     didFinishLaunching: launchOptions)
             }
             #endif
-            let networkManager = VxNetworkManager()
-            networkManager.registerDevice { response, remoteConfig, error in
-                if self._initStartTime > 0 {
-                    let elapsed = CFAbsoluteTimeGetCurrent() - self._initStartTime
-                    self.startupTimeMs = Int(elapsed * 1000)
-                    VxLogger.shared.info("VxHub startup time: \(self.startupTimeMs ?? 0)ms")
-                }
-                if error != nil {
-                    VxLogger.shared.error("VxHub failed with error: \(String(describing: error))")
-                    self.delegate?.vxHubDidFailWithError(error: error)
-                    return
-                }
-
-                if response?.device?.banStatus == true {
-                    self.delegate?.vxHubDidReceiveBanned()
-                    return
-                }
-
-                self.checkForceUpdate(response: response) { stopProcess in
-                    if stopProcess {
-                        return
-                    } else {
-                        self.setFirstLaunch(from: response)
-                        if self.config?.requestAtt == true {
-                            self.requestAtt()
-                        }
-                        if response?.thirdParty?.appsflyerDevKey != nil,
-                           response?.thirdParty?.appsflyerAppId != nil {
-                            VxProviderRegistry.shared.attributionProvider?.start()
-                        }
-                        self.downloadExternalAssets(from: response)
-                    }
-                }
-            }
+            self.registerForColdStart(isRetry: false)
         }
     }
     #else
     private func configureHub() {
+        guard beginColdStart() else {
+            VxLogger.shared.info("VxHub initialization is already running")
+            return
+        }
         self.setDeviceConfig { [weak self] in
             guard let self else { return }
 
             self.setupReachability()
             VxLogger.shared.setLogLevel(config?.logLevel ?? .verbose)
-            let networkManager = VxNetworkManager()
-            networkManager.registerDevice { response, remoteConfig, error in
-                if error != nil {
-                    VxLogger.shared.error("VxHub failed with error: \(String(describing: error))")
-                    self.delegate?.vxHubDidFailWithError(error: error)
-                    return
-                }
+            self.registerForColdStart(isRetry: false)
+        }
+    }
+    #endif
 
-                if response?.device?.banStatus == true {
-                    self.delegate?.vxHubDidReceiveBanned()
-                    return
-                }
+    /// The network part of a cold start: register, then ban / force-update checks,
+    /// third-party setup and assets. Shared by `initialize` and by retries of a cold
+    /// start that failed; ends with exactly one `finishColdStart`.
+    func registerForColdStart(isRetry: Bool) {
+        let networkManager = VxNetworkManager()
+        networkManager.registerDevice { response, remoteConfig, error in
+            if !isRetry, self._initStartTime > 0 {
+                let elapsed = CFAbsoluteTimeGetCurrent() - self._initStartTime
+                self.startupTimeMs = Int(elapsed * 1000)
+                VxLogger.shared.info("VxHub startup time: \(self.startupTimeMs ?? 0)ms")
+            }
+            if error != nil {
+                VxLogger.shared.error("VxHub failed with error: \(String(describing: error))")
+                // Kept retryable: start() or a returning network tries again.
+                self.finishColdStart(.failed)
+                self.delegate?.vxHubDidFailWithError(error: error)
+                return
+            }
 
-                self.checkForceUpdate(response: response) { stopProcess in
-                    if stopProcess {
-                        return
-                    } else {
-                        self.setFirstLaunch(from: response)
-                        self.downloadExternalAssets(from: response)
+            if response?.device?.banStatus == true {
+                self.finishColdStart(.banned)
+                self.delegate?.vxHubDidReceiveBanned()
+                return
+            }
+
+            self.checkForceUpdate(response: response) { stopProcess in
+                if stopProcess {
+                    self.finishColdStart(.forceUpdateRequired)
+                    return
+                } else {
+                    self.setFirstLaunch(from: response)
+                    #if canImport(UIKit)
+                    if self.config?.requestAtt == true {
+                        self.requestAtt()
+                    }
+                    if response?.thirdParty?.appsflyerDevKey != nil,
+                       response?.thirdParty?.appsflyerAppId != nil {
+                        VxProviderRegistry.shared.attributionProvider?.start()
+                    }
+                    #endif
+                    self.downloadExternalAssets(from: response) {
+                        self.finishColdStart(.succeeded)
                     }
                 }
             }
         }
     }
-    #endif
 
     private func checkForceUpdate(response: DeviceRegisterResponse?, completion: @escaping @Sendable (Bool) -> Void) {
         guard let forceUpdate = response?.config?.forceUpdate,
@@ -1736,6 +1933,13 @@ private extension VxHub {
     
     private func setFirstLaunch(from response: DeviceRegisterResponse?) {
         guard self.isFirstLaunch == true else { return }
+        // A cold start that failed after this point (async assets) is retried; the
+        // third-party SDKs must still be configured only once.
+        let alreadySetUp: Bool = stateQueue.sync {
+            defer { _didSetUpThirdParties = true }
+            return _didSetUpThirdParties
+        }
+        guard !alreadySetUp else { return }
 
         if let appsFlyerDevKey = response?.thirdParty?.appsflyerDevKey,
            let appsFlyerAppId = response?.thirdParty?.appsflyerAppId {
@@ -1956,6 +2160,13 @@ private extension VxHub {
     
     
     func startHub(restoreTransactions: Bool = false, completion: (@Sendable (Bool) -> Void)? = nil) {  // { Warm Start } Only for applicationDidBecomeActive
+        // The cold start failed (offline launch): run it again rather than refuse. Its
+        // own delegate callbacks report the outcome; `completion` hears it too.
+        let retried = retryFailedColdStart(trigger: "start()") { state in
+            completion?(state == .succeeded)
+        }
+        if retried { return }
+        // Cold start still running, banned, force update, or never initialized.
         guard isFirstLaunch == false else {
             completion?(false)
             return
@@ -2134,6 +2345,7 @@ extension VxHub: VxReachabilityDelegate{
             isConnected: isConnected,
             connectionType: currentConnectionType
         )
+        self.handleConnectivityChange(isConnected: isConnected)
     }
 }
 
@@ -2259,9 +2471,10 @@ public extension VxHub {
     ) async throws -> VxHubInitResult {
         VxProviderRegistry.shared.autoRegister()
         self.config = config
+        self.restoreLastKnownState(for: config)
         self.delegate = delegate
         self.launchOptions = launchOptions
-        return try await configureHubAsync(application: application)
+        return try await runColdStartAsync { try await self.configureHubAsync(application: application) }
     }
     #else
     func initialize(
@@ -2270,8 +2483,9 @@ public extension VxHub {
     ) async throws -> VxHubInitResult {
         VxProviderRegistry.shared.autoRegister()
         self.config = config
+        self.restoreLastKnownState(for: config)
         self.delegate = delegate
-        return try await configureHubAsync()
+        return try await runColdStartAsync { try await self.configureHubAsync() }
     }
     #endif
 

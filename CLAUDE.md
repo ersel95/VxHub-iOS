@@ -217,6 +217,8 @@ retried. When a session genuinely cannot continue the SDK clears it and calls
 - **Products available after init:** `revenueCatProducts` is empty until `vxHubDidInitialize()` fires.
 - **UIKit-based UI:** Paywall and Support are UIKit ViewControllers. Use `UIViewControllerRepresentable` for SwiftUI.
 - **GoogleService-Info.plist:** Downloaded automatically from backend — do NOT bundle manually.
+- **Offline start:** `isPremium`, `balance` and `remoteConfig` are restored from disk (per hub) at `initialize`, before any network call, so a subscriber who launches offline stays premium. Every later value overwrites them — a server answer of "not premium" clears premium.
+- **Failed cold start is retried:** after `initialize` fails (no network), `start()` retries it, and so does the network coming back (once per offline→online switch). The retry ends like a normal cold start: `vxHubDidInitialize()` on success, `vxHubDidFailWithError` on failure. A successful cold start is never repeated, and attempts never overlap (a second `initialize` joins the running one).
 
 ## Detailed Documentation
 - [Integration Guide](docs/integration-guide.md) — step-by-step with full code examples
@@ -417,6 +419,7 @@ VxHub.shared.purchase(product) { success, errorMessage in
 ### Retry Behavior
 
 - Network failures retry automatically (2 retries with 1-second delay for transport errors).
+- A cold start that failed is retried by the next `start()` and when connectivity returns (see Important Notes).
 - Silent failures: `downloadImage` / `downloadVideo` call their completion with an error if the URL is nil.
 - `showMainPaywall` completion returns `(false, nil)` if the user dismisses without purchasing.
 

@@ -11,8 +11,8 @@ Complete reference for all public properties, methods, and types.
 | `deviceInfo` | `VxDeviceInfo?` | Server response: device profile, app config, 3rd party info |
 | `deviceConfig` | `VxDeviceConfig?` | Local device info (OS, model, UDID) |
 | `remoteConfig` | `[String: Any]` | Remote config dictionary from backend |
-| `isPremium` | `Bool` | Current subscription status (synced at init & purchase) |
-| `balance` | `Int` | User's coin balance |
+| `isPremium` | `Bool` | Current subscription status (synced at init & purchase). Restored from disk at `initialize`, so an offline launch keeps the last-known value |
+| `balance` | `Int` | User's coin balance. Restored from disk at `initialize`, like `isPremium` and `remoteConfig` |
 | `revenueCatProducts` | `[VxStoreProduct]` | Available products (populated after init) |
 | `isConnectedToInternet` | `Bool` | Network connectivity status |
 | `currentConnectionType` | `String` | "WiFi", "Cellular", or "No Connection" |
@@ -27,7 +27,7 @@ Complete reference for all public properties, methods, and types.
 |--------|---------|-------------|
 | `initialize(config:delegate:launchOptions:application:)` | `Void` | Cold start with UIApplication (AppDelegate) |
 | `initialize(config:delegate:sceneOptions:)` | `Void` | Cold start with scene options (SceneDelegate) |
-| `start(restoreTransactions:completion:)` | `Void` | Warm start — call in `applicationDidBecomeActive` |
+| `start(restoreTransactions:completion:)` | `Void` | Warm start — call in `applicationDidBecomeActive`. After a failed cold start (offline launch) it retries `initialize` instead: `vxHubDidInitialize()` on success, `completion` gets the result |
 | `initialize(config:delegate:launchOptions:application:)` async | `VxHubInitResult` | Async cold start |
 | `start(restoreTransactions:)` async | `Bool` | Async warm start |
 
