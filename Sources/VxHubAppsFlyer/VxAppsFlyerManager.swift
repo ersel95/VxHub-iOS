@@ -19,13 +19,15 @@ open class VxAppsFlyerManager: NSObject, @unchecked Sendable {
     
     public static let shared = VxAppsFlyerManager()
     weak var vxAppsFlyerDelegate: VxAppsFlyerDelegate?
+    private var attTimeout: TimeInterval = 60
     
     public var appsflyerUID: String {
         return AppsFlyerLib.shared().getAppsFlyerUID()
     }
     
     public func start() {
-        AppsFlyerLib.shared().start()
+        let attTimeout = attTimeout
+        Task { @MainActor in VxAppsFlyerSession.shared.listen(attTimeout: attTimeout) }
     }
     
     public func logAppsFlyerEvent(eventName: String, values: [String: Any]?) {
@@ -42,9 +44,8 @@ open class VxAppsFlyerManager: NSObject, @unchecked Sendable {
         currentDeviceLanguage: String
     ) {
         self.vxAppsFlyerDelegate = delegate
-        AppsFlyerLib.shared().appsFlyerDevKey = appsFlyerDevKey
-        AppsFlyerLib.shared().appleAppID = appleAppID
-        AppsFlyerLib.shared().waitForATTUserAuthorization(timeoutInterval: timeoutInterval)
+        self.attTimeout = timeoutInterval
+        AppsFlyerLib.shared().initialize(devKey: appsFlyerDevKey, appId: appleAppID)
         AppsFlyerLib.shared().customerUserID = customerUserID
         AppsFlyerLib.shared().shouldCollectDeviceName = shouldCollectDeviceName
         AppsFlyerLib.shared().currentDeviceLanguage = currentDeviceLanguage

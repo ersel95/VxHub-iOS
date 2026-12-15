@@ -32,9 +32,7 @@ public final class VxAppsFlyerProvider: NSObject, VxAttributionProvider, @unchec
         currentDeviceLanguage: String
     ) {
         self.vxDelegate = delegate
-        AppsFlyerLib.shared().appsFlyerDevKey = devKey
-        AppsFlyerLib.shared().appleAppID = appID
-        AppsFlyerLib.shared().waitForATTUserAuthorization(timeoutInterval: 60)
+        AppsFlyerLib.shared().initialize(devKey: devKey, appId: appID)
         AppsFlyerLib.shared().customerUserID = customerUserID
         AppsFlyerLib.shared().shouldCollectDeviceName = true
         AppsFlyerLib.shared().currentDeviceLanguage = currentDeviceLanguage
@@ -42,7 +40,7 @@ public final class VxAppsFlyerProvider: NSObject, VxAttributionProvider, @unchec
     }
 
     public func start() {
-        AppsFlyerLib.shared().start()
+        Task { @MainActor in VxAppsFlyerSession.shared.listen(attTimeout: 60) }
     }
 
     public func logEvent(eventName: String, values: [String: Any]?) {

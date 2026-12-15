@@ -21,15 +21,16 @@ let package = Package(
         .library(name: "VxHubMedia", targets: ["VxHubMedia"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/RevenueCat/purchases-ios-spm", from: "5.7.0"),
-        .package(url: "https://github.com/firebase/firebase-ios-sdk", from: "11.4.0"),
+        .package(url: "https://github.com/RevenueCat/purchases-ios-spm", from: "5.110.0"),
+        .package(url: "https://github.com/firebase/firebase-ios-sdk", from: "13.3.0"),
         .package(url: "https://github.com/evgenyneu/keychain-swift", from: "24.0.0"),
-        .package(url: "https://github.com/AppsFlyerSDK/AppsFlyerFramework", from: "6.15.0"),
-        // Not below 17: older versions have no privacy manifest, which App Store Connect requires.
-        .package(url: "https://github.com/facebook/facebook-ios-sdk", from: "18.0.0"),
-        .package(url: "https://github.com/google/GoogleSignIn-iOS.git", from: "7.1.0"),
-        .package(url: "https://github.com/SDWebImage/SDWebImage", from: "5.2.0"),
-        .package(url: "https://github.com/airbnb/lottie-spm.git", from: "4.5.0"),
+        .package(url: "https://github.com/AppsFlyerSDK/AppsFlyerFramework", from: "7.1.0"),
+        // Not 18.1.0 to 19.0.1: they can send an all-zero advertiser id after the user allows tracking, and their
+        // arm64e slice can stop the app from launching on iOS 17 and 18. Both are fixed in 19.1.0; move to it then.
+        .package(url: "https://github.com/facebook/facebook-ios-sdk", "18.0.3"..<"18.1.0"),
+        .package(url: "https://github.com/google/GoogleSignIn-iOS.git", from: "10.1.0"),
+        .package(url: "https://github.com/SDWebImage/SDWebImage", from: "5.21.7"),
+        .package(url: "https://github.com/airbnb/lottie-spm.git", from: "4.6.1"),
     ],
     targets: [
         // MARK: - Core
