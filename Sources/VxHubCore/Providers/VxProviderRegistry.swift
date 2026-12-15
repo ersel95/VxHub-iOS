@@ -8,7 +8,6 @@ public final class VxProviderRegistry: @unchecked Sendable {
     public var analyticsProvider: (any VxAnalyticsProvider)?
     public var attributionProvider: (any VxAttributionProvider)?
     public var firebaseProvider: (any VxFirebaseProvider)?
-    /// Set by `VxFirebasePush.register()`.
     public var firebasePushProvider: (any VxFirebasePushProvider)?
     public var crashReportingProvider: (any VxCrashReportingProvider)?
 

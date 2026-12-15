@@ -216,7 +216,7 @@ retried. When a session genuinely cannot continue the SDK clears it and calls
 - **Warm start required:** Call `VxHub.shared.start()` in `applicationDidBecomeActive` to re-register device.
 - **Products available after init:** `revenueCatProducts` is empty until `vxHubDidInitialize()` fires.
 - **Support chat code:** `Support/Chat/`: `VxSupportChatModel` (sending, polling, consent; tested against a fake `VxSupportService`), `VxSupportChatView` (SwiftUI), `VxSupportChatController`. New texts need a `defaultValue` and a row in the integration guide's table.
-- **Firebase push is a separate product** (`VxHubFirebasePush`), never a dependency of `VxHub`: FirebaseMessaging hooks into the app delegate of every app that links it.
+- **Firebase push is part of `VxHub`** (`VxHubFirebase/VxFirebasePushProviderImpl`) and registers itself. It starts once the panel sent a Firebase file and the app called `setAPNsToken(_: Data)`. Messaging subclasses the app delegate; `VxAppDelegateForwarding` keeps a SwiftUI app's own notification methods working.
 - **UIKit-based UI:** Paywall and Support are UIKit ViewControllers. Use `UIViewControllerRepresentable` for SwiftUI.
 - **GoogleService-Info.plist:** Downloaded automatically from backend — do NOT bundle manually.
 - **Offline start:** `isPremium`, `balance` and `remoteConfig` are restored from disk (per hub) at `initialize`, before any network call, so a subscriber who launches offline stays premium. Every later value overwrites them — a server answer of "not premium" clears premium.

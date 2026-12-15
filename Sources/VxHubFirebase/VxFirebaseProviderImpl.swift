@@ -6,6 +6,9 @@
 //
 
 import Foundation
+#if os(iOS)
+import UIKit
+#endif
 import VxHubCore
 import FirebaseAnalytics
 @_implementationOnly import FirebaseCore
@@ -32,6 +35,19 @@ public struct VxFirebaseProviderImpl: VxFirebaseProvider, Sendable {
             VxLogger.shared.log("Failed to load Firebase configuration from \(filePath)", level: .error, type: .error)
             return
         }
+        keepAppDelegateMethods()
         FirebaseApp.configure(options: options)
+    }
+
+    private func keepAppDelegateMethods() {
+        #if os(iOS)
+        let install: @Sendable () -> Void = {
+            MainActor.assumeIsolated {
+                guard let delegate = UIApplication.shared.delegate as? NSObject else { return }
+                VxAppDelegateForwarding.install(on: delegate)
+            }
+        }
+        if Thread.isMainThread { install() } else { DispatchQueue.main.sync(execute: install) }
+        #endif
     }
 }

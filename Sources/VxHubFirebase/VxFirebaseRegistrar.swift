@@ -5,5 +5,6 @@ import VxHubCore
 public final class VxFirebaseRegistrar: NSObject {
     @objc public static func register() {
         VxProviderRegistry.shared.firebaseProvider = VxFirebaseProviderImpl()
+        VxProviderRegistry.shared.firebasePushProvider = VxFirebasePushProviderImpl()
     }
 }

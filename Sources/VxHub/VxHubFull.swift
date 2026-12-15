@@ -56,6 +56,7 @@ extension VxHub {
         #endif
 
         registry.firebaseProvider = VxFirebaseProviderImpl()
+        registry.firebasePushProvider = VxFirebasePushProviderImpl()
 
         #if canImport(UIKit)
         #if canImport(VxHubGoogleSignIn)

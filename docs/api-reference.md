@@ -71,7 +71,6 @@ Complete reference for all public properties, methods, and types.
 | `showContactUs(from:configuration:)` | `Void` | Show the support chats: pushed when the VC is in a UINavigationController, else presented |
 | `VxSupportView(configuration:)` | `View` | The same screen for SwiftUI |
 | `setAPNsToken(_: Data)` | `Void` | Hand over the APNs token; needed for support and Firebase notifications |
-| `VxFirebasePush.register()` | `Void` | Firebase push (product `VxHubFirebasePush`); call before `initialize` |
 | `getTicketsUnseenStatus(completion:)` | `Void` | Check for unread tickets. Callback: `(Bool, String?)` |
 | `getTicketsUnseenStatus()` async | `(Bool, String?)` | Async unseen check |
 

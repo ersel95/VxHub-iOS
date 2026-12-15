@@ -542,29 +542,20 @@ let (hasUnseen, _) = try await VxHub.shared.getTicketsUnseenStatus()
 
 Support answers and other notifications can be sent through the app's own Firebase project.
 
-1. Add the **`VxHubFirebasePush`** product of this package to the app target. It is not part of `VxHub`,
-   because linking FirebaseMessaging changes how the app delegate works.
-2. Add the Push Notifications capability.
-3. Info.plist: `FirebaseAppDelegateProxyEnabled` = `NO`.
-4. Register it before the SDK starts, and hand over the APNs token:
+It is part of `VxHub`; there is no extra product to add and nothing to register.
+
+1. Add the Push Notifications capability.
+2. Info.plist: `FirebaseAppDelegateProxyEnabled` = `NO` (recommended). Without it Firebase also listens in the
+   app delegate by itself; it still calls the app's own methods.
+3. Hand over the APNs token:
 
 ```swift
-import VxHub
-import VxHubFirebasePush
-
-func application(_ application: UIApplication,
-                 didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
-    VxFirebasePush.register()
-    VxHub.shared.initialize(config: config, delegate: self, launchOptions: launchOptions, application: application)
-    return true
-}
-
 func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
     VxHub.shared.setAPNsToken(deviceToken)   // the Data version; the String one does not reach Firebase
 }
 ```
 
-5. In the Firebase Console upload the APNs key. In the VxHub panel, "3rd Parties": upload
+4. In the Firebase Console upload the APNs key. In the VxHub panel, "3rd Parties": upload
    `GoogleService-Info.plist` and, under "Firebase push notifications", the service account file.
 
 The SDK asks iOS for the token on every launch once notifications are allowed, and reports the FCM token to the

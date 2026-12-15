@@ -82,8 +82,7 @@ Without this, the device won't re-register and data may become stale.
 
 1. The panel's "3rd Parties" page must have the service account, and the Firebase Console the app's APNs key.
 2. `setAPNsToken(_:)` must get the `Data` token, not a string.
-3. `VxFirebasePush.register()` must run before `initialize`.
-4. A phone is needed: look for "No FCM token" in the log.
+3. A phone is needed: look for "No FCM token" in the log.
 
 ## Swift 6 concurrency warnings
 
