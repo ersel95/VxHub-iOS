@@ -230,14 +230,6 @@ public enum VxLocalizables {
         static var loadFailed: String { "Support_LoadFailed".localize(defaultValue: "The chat could not be loaded.") }
         static var listFailed: String { "Support_ListFailed".localize(defaultValue: "Your chats could not be loaded.") }
         static var retry: String { "Support_Retry".localize(defaultValue: "Try again") }
-        static var consentTitle: String { "Support_ConsentTitle".localize(defaultValue: "Get an instant answer from AI?") }
-        static func consentBody(_ provider: String) -> String {
-            "Support_ConsentBody".localize(defaultValue: "To answer you right away, your messages and the account and usage data needed for your question are sent to {provider}, an AI provider. You can change this later in the chat menu.")
-                .replacingOccurrences(of: "{provider}", with: provider)
-        }
-        static var consentAccept: String { "Support_ConsentAccept".localize(defaultValue: "Allow and continue") }
-        static var consentDecline: String { "Support_ConsentDecline".localize(defaultValue: "Continue with the team") }
-        static var privacyPolicy: String { "Support_PrivacyPolicy".localize(defaultValue: "Privacy Policy") }
         static var menu: String { "Support_Menu".localize(defaultValue: "Chat options") }
         static var stopAI: String { "Support_StopAI".localize(defaultValue: "Stop sharing with AI") }
         static var useAI: String { "Support_UseAI".localize(defaultValue: "Allow AI answers") }

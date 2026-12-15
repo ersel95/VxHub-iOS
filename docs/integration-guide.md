@@ -491,15 +491,16 @@ set in the VxHub panel ("Support AI"); an app update is not needed:
 - **Starters:** sentences the user can send with one tap, per language.
 - **AI assistant:** answers with the user's own data and offers up to three replies. It only reads. With the
   assistant off, the same chat goes to the team.
-- **Consent:** before the first message the user is asked whether their messages and data may go to the AI
-  provider. "Continue with the team" works without AI, and the choice can be changed in the chat's menu. Name
-  the provider in your privacy policy and in App Store Connect's privacy answers.
+- **Sharing with the AI:** the user is not asked first; messages go to the AI provider as soon as the assistant
+  is on. The chat's menu has "Stop sharing with AI". Apple's guideline 5.1.2(i) asks for the user's permission
+  before personal data goes to a third-party AI, so an app that needs it has to ask before it opens the chat.
+  Name the provider in your privacy policy and in App Store Connect's privacy answers.
 - **Notification banner:** shown on the chat while notifications are not allowed, if the app can send any.
 
 ### Translating the chat
 
 Add these keys to the project's localization in the panel. Without them the English text is shown, also to
-users of other languages, so translate at least the `Support_Consent…` keys before turning the assistant on.
+users of other languages, so translate them before turning the assistant on.
 
 | Key | English |
 |---|---|
@@ -512,11 +513,6 @@ users of other languages, so translate at least the `Support_Consent…` keys be
 | `Support_LoadFailed` | The chat could not be loaded. |
 | `Support_ListFailed` | Your chats could not be loaded. |
 | `Support_Retry` | Try again |
-| `Support_ConsentTitle` | Get an instant answer from AI? |
-| `Support_ConsentBody` | To answer you right away, your messages and the account and usage data needed for your question are sent to {provider}, an AI provider. You can change this later in the chat menu. |
-| `Support_ConsentAccept` | Allow and continue |
-| `Support_ConsentDecline` | Continue with the team |
-| `Support_PrivacyPolicy` | Privacy Policy |
 | `Support_Menu` | Chat options |
 | `Support_StopAI` | Stop sharing with AI |
 | `Support_UseAI` | Allow AI answers |
@@ -528,7 +524,7 @@ users of other languages, so translate at least the `Support_Consent…` keys be
 | `Support_BannerDeniedAction` | Open Settings |
 | `Support_Dismiss` | Dismiss |
 
-Keep `{name}` and `{provider}` as they are.
+Keep `{name}` as it is.
 
 ### Check Unseen Tickets
 

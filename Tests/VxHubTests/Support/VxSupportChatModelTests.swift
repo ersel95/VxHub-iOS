@@ -117,42 +117,27 @@ final class VxSupportChatModelTests: XCTestCase {
 
     // MARK: - Consent
 
-    func testNothingIsSentBeforeTheAnswer() async {
-        service.config = .make(consent: .unknown)
-        let model = makeModel()
-        model.send("hello")
-        await until { model.isAskingConsent }
-        XCTAssertEqual(service.calls, ["config"])
+    func testSendsWithoutAsking() async {
+        for config in [VxSupportChatConfig.make(consent: .unknown), .make(aiEnabled: false, consent: .unknown), nil] {
+            let service = FakeSupportService()
+            service.config = config
+            let model = VxSupportChatModel(ticketId: nil, service: service, language: "tr")
+            model.send("hello")
+            await until { model.items.first?.delivery == .sent }
+            XCTAssertTrue(service.calls.contains("start:hello"))
+            XCTAssertFalse(service.calls.contains { $0.hasPrefix("consent") })
+        }
+    }
 
-        model.answerConsent(.declined)
-        await until { model.items.first?.delivery == .sent }
-        XCTAssertEqual(service.calls, ["config", "consent:false", "start:hello"])
+    func testTheMenuTurnsTheAIOff() async {
+        let model = makeModel()
+        model.appear()
+        await until { model.config != nil }
+        let changed = await model.changeConsent(false)
+        XCTAssertTrue(changed)
         XCTAssertEqual(model.config?.consent, .declined)
-    }
-
-    func testBackingOutReturnsTheText() async {
-        service.config = .make(consent: .unknown)
-        let model = makeModel()
-        model.draft = "hello"
-        model.sendDraft()
-        await until { model.isAskingConsent }
-        model.answerConsent(.cancelled)
-        await until { model.items.isEmpty }
-        XCTAssertEqual(model.draft, "hello")
-        XCTAssertEqual(service.calls, ["config"])
-    }
-
-    func testNoQuestionWithoutAIOrWithoutConfig() async {
-        service.config = .make(aiEnabled: false, consent: .unknown)
-        let model = makeModel()
-        model.send("hello")
-        await until { model.items.first?.delivery == .sent }
-
-        service.config = nil
-        let other = makeModel()
-        other.send("hello")
-        await until { other.items.first?.delivery == .sent }
-        XCTAssertFalse(service.calls.contains { $0.hasPrefix("consent") })
+        XCTAssertTrue(service.calls.contains("consent:false"))
+        model.disappear()
     }
 
     // MARK: - Notification banner

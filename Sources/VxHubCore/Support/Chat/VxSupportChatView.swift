@@ -29,9 +29,6 @@ struct VxSupportChatView: View {
             inputBar
         }
         .background(Color(configuration.backgroundColor).ignoresSafeArea())
-        .sheet(isPresented: $model.isAskingConsent, onDismiss: { model.answerConsent(.cancelled) }) {
-            ConsentView(provider: model.config?.aiProvider, configuration: configuration, answer: model.answerConsent)
-        }
     }
 
     @ViewBuilder private var content: some View {
@@ -418,72 +415,6 @@ private struct NotificationBanner: View {
         .background(Color(configuration.listingCardColor), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
-    }
-}
-
-// MARK: - AI consent
-
-private struct ConsentView: View {
-    let provider: String?
-    let configuration: VxSupportConfiguration
-    let answer: (VxSupportChatModel.ConsentAnswer) -> Void
-
-    private var providerName: String {
-        switch provider {
-        case "openai": return "OpenAI"
-        default: return "Anthropic (Claude)"
-        }
-    }
-
-    private var privacyURL: URL? {
-        VxHub.shared.deviceInfo?.appConfig?.privacyUrl.flatMap(URL.init(string:))
-    }
-
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 16) {
-                Image(systemName: "sparkles")
-                    .font(.largeTitle)
-                    .foregroundColor(Color(configuration.accentColor))
-                    .accessibilityHidden(true)
-                Text(VxLocalizables.Support.consentTitle)
-                    .supportFont(configuration, 20, .bold)
-                    .multilineTextAlignment(.center)
-                    .foregroundColor(Color(configuration.listingItemTitleColor))
-                    .accessibilityAddTraits(.isHeader)
-                Text(VxLocalizables.Support.consentBody(providerName))
-                    .supportFont(configuration, 15)
-                    .multilineTextAlignment(.center)
-                    .foregroundColor(Color(configuration.listingDescriptionColor))
-                if let privacyURL {
-                    Link(destination: privacyURL) {
-                        Text(VxLocalizables.Support.privacyPolicy).underline().padding(.vertical, 6)
-                    }
-                    .supportFont(configuration, 14, .medium)
-                    .foregroundColor(Color(configuration.listingItemTitleColor))
-                }
-                Button { answer(.granted) } label: {
-                    Text(VxLocalizables.Support.consentAccept)
-                        .supportFont(configuration, 16, .bold)
-                        .foregroundColor(Color(configuration.listingActionTextColor))
-                        .frame(maxWidth: .infinity, minHeight: 50)
-                        .background(Color(configuration.listingActionColor), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                }
-                // As easy to choose as the other one.
-                Button { answer(.declined) } label: {
-                    Text(VxLocalizables.Support.consentDecline)
-                        .supportFont(configuration, 16, .bold)
-                        .foregroundColor(Color(configuration.listingItemTitleColor))
-                        .frame(maxWidth: .infinity, minHeight: 50)
-                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color(configuration.listingActionColor), lineWidth: 1))
-                }
-            }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 32)
-        }
-        .background(Color(configuration.backgroundColor).ignoresSafeArea())
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
     }
 }
 

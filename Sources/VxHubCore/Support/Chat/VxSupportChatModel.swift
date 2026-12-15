@@ -26,7 +26,6 @@ final class VxSupportChatModel: ObservableObject {
 
     enum Phase { case loading, ready, failed }
 
-    enum ConsentAnswer { case granted, declined, cancelled }
 
     /// The longest message the server takes.
     static let maxLength = 4000
@@ -36,7 +35,6 @@ final class VxSupportChatModel: ObservableObject {
     @Published private(set) var phase: Phase
     @Published private(set) var config: VxSupportChatConfig?
     /// True while the AI question is on screen.
-    @Published var isAskingConsent = false
     /// The server refused because too much was sent.
     @Published private(set) var isLimited = false
     @Published var draft = ""
@@ -52,7 +50,6 @@ final class VxSupportChatModel: ObservableObject {
     private var outboxTask: Task<Void, Never>?
     private var pollTask: Task<Void, Never>?
     private var configTask: Task<VxSupportChatConfig?, Never>?
-    private var consentContinuation: CheckedContinuation<ConsentAnswer, Never>?
     private var isOnScreen = false
 
     init(ticketId: String?, service: any VxSupportService, language: String?) {
@@ -140,11 +137,6 @@ final class VxSupportChatModel: ObservableObject {
             if let ticketId {
                 try await service.sendChatMessage(ticketId: ticketId, message: item.text, clientMessageId: id)
             } else {
-                guard try await settleConsent() else {
-                    items.removeAll { $0.id == id }
-                    if item.starterId == nil, draft.isEmpty { draft = item.text }
-                    return
-                }
                 let chat = try await service.startChat(
                     message: item.text, starterId: item.starterId, language: language, clientMessageId: id
                 )
@@ -163,26 +155,7 @@ final class VxSupportChatModel: ObservableObject {
 
     // MARK: - AI consent
 
-    /// Asks once, before anything of the user could reach the AI provider. False: the user backed out.
-    private func settleConsent() async throws -> Bool {
-        guard let config = await loadedConfig(), config.aiEnabled, config.consent == .unknown else { return true }
-        let answer = await withCheckedContinuation { continuation in
-            consentContinuation = continuation
-            isAskingConsent = true
-        }
-        guard answer != .cancelled else { return false }
-        self.config?.consent = try await service.setChatConsent(answer == .granted)
-        return true
-    }
-
-    func answerConsent(_ answer: ConsentAnswer) {
-        let continuation = consentContinuation
-        consentContinuation = nil
-        isAskingConsent = false
-        continuation?.resume(returning: answer)
-    }
-
-    /// The choice can be changed later from the chat's menu.
+    /// From the chat's menu: whether the AI may answer this user.
     func changeConsent(_ granted: Bool) async -> Bool {
         guard let consent = try? await service.setChatConsent(granted) else { return false }
         config?.consent = consent
