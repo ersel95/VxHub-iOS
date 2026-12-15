@@ -13,6 +13,9 @@ Server-driven iOS monetization & engagement SDK. Wraps 13+ services (RevenueCat,
 included: Amplitude (events and experiments), OneSignal, Sentry, NotificationBanner; their calls do nothing.
 
 - Changes for every app go to `light-mode` first, then `git merge origin/light-mode` here. Never merge this branch back.
+- Every push here that passes the tests releases a version (`.github/workflows/release.yml`): `feat:` raises the minor,
+  `feat!:` or `BREAKING CHANGE:` the major, anything else the patch; `[skip ci]` releases nothing. Apps add the package
+  with "Up to Next Major Version". Keep dependencies on versions: SwiftPM refuses a version that needs a branch.
 - The providers register themselves; keys come from the panel. The app adds its own Google and Facebook (`fb<app id>`)
   URL schemes, and calls `VxHub.shared.openFbUrlIfNeeded(url:)` from its URL handler.
 - `VxKeychainStore` moves what `light-mode` kept in UserDefaults (device id, session) to the Keychain on first use. An
