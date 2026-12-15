@@ -69,12 +69,6 @@ final class VxSupportChatController: UIViewController {
         model.disappear()
     }
 
-    override func didMove(toParent parent: UIViewController?) {
-        super.didMove(toParent: parent)
-        // Left with the AI question open: nothing was allowed.
-        if parent == nil { model.answerConsent(.cancelled) }
-    }
-
     private func embedChat() {
         let host = UIHostingController(rootView: VxSupportChatView(model: model, banner: banner, configuration: configuration))
         host.view.backgroundColor = .clear
@@ -106,13 +100,13 @@ final class VxSupportChatController: UIViewController {
         }
     }
 
-    /// The answer to the AI question can be taken back here, once there is one.
+    /// The AI answers without asking first; whoever does not want that turns it off here.
     private func updateMenu() {
-        guard let config = model.config, config.aiEnabled, config.consent != .unknown else {
+        guard let config = model.config, config.aiEnabled else {
             navigationItem.rightBarButtonItem = nil
             return
         }
-        let isGranted = config.consent == .granted
+        let isGranted = config.consent != .declined
         let action = UIAction(
             title: isGranted ? VxLocalizables.Support.stopAI : VxLocalizables.Support.useAI,
             image: UIImage(systemName: isGranted ? "hand.raised" : "sparkles")
