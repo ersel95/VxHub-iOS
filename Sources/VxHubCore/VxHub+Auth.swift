@@ -55,10 +55,9 @@ public extension VxHub {
      */
     internal func restoreAuthState() {
         Task {
-            let stored = VxKeychainManager().getUserSession()
-            if let stored {
-                await VxAuthSession.shared.store(session: stored, user: nil)
-            }
+            // Through the actor, never the Keychain directly: creating it drops a session that
+            // outlived a deleted install, and a copy read before that would sign it back in.
+            let stored = await VxAuthSession.shared.currentSession
 
             if let config = try? await VxAuthNetworkManager().config() {
                 VxAuthStateStore.shared.config = config

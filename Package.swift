@@ -15,16 +15,29 @@ let package = Package(
         .library(name: "VxHubCore", targets: ["VxHubCore"]),
         .library(name: "VxHubRevenueCat", targets: ["VxHubRevenueCat"]),
         .library(name: "VxHubFirebase", targets: ["VxHubFirebase"]),
+        .library(name: "VxHubAppsFlyer", targets: ["VxHubAppsFlyer"]),
+        .library(name: "VxHubFacebook", targets: ["VxHubFacebook"]),
+        .library(name: "VxHubGoogleSignIn", targets: ["VxHubGoogleSignIn"]),
+        .library(name: "VxHubMedia", targets: ["VxHubMedia"]),
     ],
     dependencies: [
         .package(url: "https://github.com/RevenueCat/purchases-ios-spm", from: "5.7.0"),
         .package(url: "https://github.com/firebase/firebase-ios-sdk", from: "11.4.0"),
+        .package(url: "https://github.com/evgenyneu/keychain-swift", from: "24.0.0"),
+        .package(url: "https://github.com/AppsFlyerSDK/AppsFlyerFramework", from: "6.15.0"),
+        // Not below 17: older versions have no privacy manifest, which App Store Connect requires.
+        .package(url: "https://github.com/facebook/facebook-ios-sdk", from: "18.0.0"),
+        .package(url: "https://github.com/google/GoogleSignIn-iOS.git", from: "7.1.0"),
+        .package(url: "https://github.com/SDWebImage/SDWebImage", from: "5.2.0"),
+        .package(url: "https://github.com/airbnb/lottie-spm.git", from: "4.5.0"),
     ],
     targets: [
-        // MARK: - Core (no external dependencies in light mode)
+        // MARK: - Core
         .target(
             name: "VxHubCore",
-            dependencies: [],
+            dependencies: [
+                .product(name: "KeychainSwift", package: "keychain-swift"),
+            ],
             path: "Sources/VxHubCore",
             resources: [
                 .copy("Network/mTLS/vx_mtls_certificate.p12"),
@@ -36,7 +49,7 @@ let package = Package(
             ]
         ),
 
-        // MARK: - Mandatory Satellite Modules
+        // MARK: - Satellite Modules
         .target(
             name: "VxHubRevenueCat",
             dependencies: [
@@ -56,14 +69,51 @@ let package = Package(
             ],
             path: "Sources/VxHubFirebase"
         ),
+        .target(
+            name: "VxHubAppsFlyer",
+            dependencies: [
+                "VxHubCore",
+                .product(name: "AppsFlyerLib", package: "AppsFlyerFramework", condition: .when(platforms: [.iOS])),
+            ],
+            path: "Sources/VxHubAppsFlyer"
+        ),
+        .target(
+            name: "VxHubFacebook",
+            dependencies: [
+                "VxHubCore",
+                .product(name: "FacebookCore", package: "facebook-ios-sdk", condition: .when(platforms: [.iOS])),
+            ],
+            path: "Sources/VxHubFacebook"
+        ),
+        .target(
+            name: "VxHubGoogleSignIn",
+            dependencies: [
+                "VxHubCore",
+                .product(name: "GoogleSignIn", package: "GoogleSignIn-iOS"),
+            ],
+            path: "Sources/VxHubGoogleSignIn"
+        ),
+        .target(
+            name: "VxHubMedia",
+            dependencies: [
+                "VxHubCore",
+                .product(name: "SDWebImage", package: "SDWebImage"),
+                .product(name: "Lottie", package: "lottie-spm"),
+            ],
+            path: "Sources/VxHubMedia"
+        ),
 
-        // MARK: - Full Bundle (light mode - only mandatory modules)
+        // MARK: - Full Bundle (marketer: light mode plus attribution, Google Sign-In and media)
         .target(
             name: "VxHub",
             dependencies: [
                 "VxHubCore",
                 "VxHubRevenueCat",
                 "VxHubFirebase",
+                "VxHubAppsFlyer",
+                "VxHubFacebook",
+                "VxHubGoogleSignIn",
+                "VxHubMedia",
             ],
             path: "Sources/VxHub"
         ),
@@ -73,7 +123,7 @@ let package = Package(
             name: "VxHubTests",
             dependencies: ["VxHub"],
             path: "Tests/VxHubTests",
-            // Tests VxHubBanner, which light mode does not build.
+            // Tests VxHubBanner, which this branch does not build.
             exclude: ["Managers/VxBannerManagerTests.swift"]
         ),
     ]

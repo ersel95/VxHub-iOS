@@ -7,6 +7,17 @@ Server-driven iOS monetization & engagement SDK. Wraps 13+ services (RevenueCat,
 - **Architecture:** Singleton (`VxHub.shared`) + server-driven config
 - **Key concept:** Developer provides `hubId` → backend returns all 3rd-party keys & config at runtime
 
+## This branch: `marketer`
+
+`light-mode` plus AppsFlyer, Facebook, Google Sign-In, SDWebImage, Lottie and the Keychain, for apps that run ads. Not
+included: Amplitude (events and experiments), OneSignal, Sentry, NotificationBanner; their calls do nothing.
+
+- Changes for every app go to `light-mode` first, then `git merge origin/light-mode` here. Never merge this branch back.
+- The providers register themselves; keys come from the panel. The app adds its own Google and Facebook (`fb<app id>`)
+  URL schemes, and calls `VxHub.shared.openFbUrlIfNeeded(url:)` from its URL handler.
+- `VxKeychainStore` moves what `light-mode` kept in UserDefaults (device id, session) to the Keychain on first use. An
+  app that goes back to `light-mode` afterwards loses those values.
+
 ## Quick Start (SwiftUI + AppDelegate)
 
 ```swift

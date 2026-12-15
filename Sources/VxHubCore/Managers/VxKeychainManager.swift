@@ -6,41 +6,24 @@
 //
 
 import Foundation
-#if canImport(KeychainSwift)
-import KeychainSwift
-#endif
 
 internal struct VxKeychainManager {
     public init() {}
 
     private static let lock = NSLock()
-    #if canImport(KeychainSwift)
-    private let keychain = KeychainSwift()
-    #endif
+    private let store = VxKeychainStore.shared
     var appleId: String?
 
     private func set(key: String, value: String) {
-        #if canImport(KeychainSwift)
-        self.keychain.set(value, forKey: key)
-        #else
-        UserDefaults.standard.set(value, forKey: "VxHub_\(key)")
-        #endif
+        store.set(value, for: key)
     }
 
     private func get(key: String) -> String? {
-        #if canImport(KeychainSwift)
-        return self.keychain.get(key)
-        #else
-        return UserDefaults.standard.string(forKey: "VxHub_\(key)")
-        #endif
+        store.get(key)
     }
 
     private func delete(key: String) {
-        #if canImport(KeychainSwift)
-        keychain.delete(key)
-        #else
-        UserDefaults.standard.removeObject(forKey: "VxHub_\(key)")
-        #endif
+        store.delete(key)
     }
 
     private enum forKey {
