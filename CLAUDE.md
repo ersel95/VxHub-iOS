@@ -169,7 +169,7 @@ retried. When a session genuinely cannot continue the SDK clears it and calls
 `vxHubUserSessionExpired()`, which is the app's cue to show its sign-in screen.
 
 ### Support
-- `showContactUs(from:configuration:)` — show support UI
+- `showContactUs(from:configuration:)` — show the support chats (AI assistant and team; set up in the panel)
 - `getTicketsUnseenStatus(completion:)` — check unread tickets
 
 ### Analytics
@@ -215,6 +215,8 @@ retried. When a session genuinely cannot continue the SDK clears it and calls
 - **Server-driven:** No hardcoded API keys. Backend returns RevenueCat, Amplitude, OneSignal, AppsFlyer, Firebase, Sentry keys based on `hubId`.
 - **Warm start required:** Call `VxHub.shared.start()` in `applicationDidBecomeActive` to re-register device.
 - **Products available after init:** `revenueCatProducts` is empty until `vxHubDidInitialize()` fires.
+- **Support chat code:** `Support/Chat/`: `VxSupportChatModel` (sending, polling, consent; tested against a fake `VxSupportService`), `VxSupportChatView` (SwiftUI), `VxSupportChatController`. New texts need a `defaultValue` and a row in the integration guide's table.
+- **Firebase push is a separate product** (`VxHubFirebasePush`), never a dependency of `VxHub`: FirebaseMessaging hooks into the app delegate of every app that links it.
 - **UIKit-based UI:** Paywall and Support are UIKit ViewControllers. Use `UIViewControllerRepresentable` for SwiftUI.
 - **GoogleService-Info.plist:** Downloaded automatically from backend — do NOT bundle manually.
 - **Offline start:** `isPremium`, `balance` and `remoteConfig` are restored from disk (per hub) at `initialize`, before any network call, so a subscriber who launches offline stays premium. Every later value overwrites them — a server answer of "not premium" clears premium.
@@ -372,7 +374,7 @@ hub.balance     // Int
 
 2. **Products are empty before init:** `VxHub.shared.revenueCatProducts` is an empty array until `vxHubDidInitialize()` fires. Do not attempt to show a paywall before initialization completes.
 
-3. **showContactUs requires navigation context:** In UIKit, `showContactUs` needs a UINavigationController for push presentation. If none exists, it falls back to modal. In SwiftUI, use `VxSupportView` instead.
+3. **showContactUs uses the navigation it finds:** pushed inside a UINavigationController, otherwise presented modally. In SwiftUI, use `VxSupportView` instead.
 
 4. **GoogleService-Info.plist is auto-downloaded:** Do NOT manually add GoogleService-Info.plist to your bundle -- VxHub downloads it from the backend during initialization.
 

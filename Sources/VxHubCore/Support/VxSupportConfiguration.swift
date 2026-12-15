@@ -57,7 +57,7 @@ public struct VxSupportConfiguration: @unchecked Sendable {
         detailUserTicketMessageColor: UIColor = .dynamicColor(light: .white, dark: .black),
         detailUserTicketDateColor: UIColor = .dynamicColor(light: UIColor.colorConverter("FFD8F0"), dark: UIColor.colorConverter("808080")),
         detailSendButtonActiveImage: UIImage? = nil,
-        detailPlaceholderColor: UIColor = .dynamicColor(light: UIColor.colorConverter("636973"), dark: UIColor.colorConverter("333333")),
+        detailPlaceholderColor: UIColor = .dynamicColor(light: UIColor.colorConverter("636973"), dark: UIColor.colorConverter("808080")),
         detailHelpImage: UIImage? = nil,
         detailHelpColor: UIColor = .dynamicColor(light: UIColor.colorConverter("636973"), dark: UIColor.colorConverter("808080")),
         ticketSheetBackgroundColor: UIColor = .dynamicColor(light: UIColor.colorConverter("E9EBF0"), dark: UIColor.colorConverter("111111")),

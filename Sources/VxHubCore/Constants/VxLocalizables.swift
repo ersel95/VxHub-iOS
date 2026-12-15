@@ -219,5 +219,34 @@ public enum VxLocalizables {
         static var textFieldPlaceholder: String { "Support_TextFieldPlaceholder".localize() }
         static var emptyTicketTitleLabel: String { "Support_EmptyTicketTitleLabel".localize() }
         static var newChatButtonText: String { "Support_NewChatButtonText".localize() }
+        static func assistantName(_ app: String) -> String {
+            "Support_AssistantName".localize(defaultValue: "{name} Assistant").replacingOccurrences(of: "{name}", with: app)
+        }
+        static var teamName: String { "Support_TeamName".localize(defaultValue: "Support Team") }
+        static var typing: String { "Support_Typing".localize(defaultValue: "Typing") }
+        static var send: String { "Support_Send".localize(defaultValue: "Send") }
+        static var notSent: String { "Support_NotSent".localize(defaultValue: "Not sent. Tap to try again.") }
+        static var limited: String { "Support_Limited".localize(defaultValue: "You have sent a lot of messages. Please try again later.") }
+        static var loadFailed: String { "Support_LoadFailed".localize(defaultValue: "The chat could not be loaded.") }
+        static var listFailed: String { "Support_ListFailed".localize(defaultValue: "Your chats could not be loaded.") }
+        static var retry: String { "Support_Retry".localize(defaultValue: "Try again") }
+        static var consentTitle: String { "Support_ConsentTitle".localize(defaultValue: "Get an instant answer from AI?") }
+        static func consentBody(_ provider: String) -> String {
+            "Support_ConsentBody".localize(defaultValue: "To answer you right away, your messages and the account and usage data needed for your question are sent to {provider}, an AI provider. You can change this later in the chat menu.")
+                .replacingOccurrences(of: "{provider}", with: provider)
+        }
+        static var consentAccept: String { "Support_ConsentAccept".localize(defaultValue: "Allow and continue") }
+        static var consentDecline: String { "Support_ConsentDecline".localize(defaultValue: "Continue with the team") }
+        static var privacyPolicy: String { "Support_PrivacyPolicy".localize(defaultValue: "Privacy Policy") }
+        static var menu: String { "Support_Menu".localize(defaultValue: "Chat options") }
+        static var stopAI: String { "Support_StopAI".localize(defaultValue: "Stop sharing with AI") }
+        static var useAI: String { "Support_UseAI".localize(defaultValue: "Allow AI answers") }
+        static var notChanged: String { "Support_NotChanged".localize(defaultValue: "Your choice could not be saved. Please check your connection and try again.") }
+        static var ok: String { "Support_OK".localize(defaultValue: "OK") }
+        static var bannerAsk: String { "Support_BannerAsk".localize(defaultValue: "Want to know when we answer?") }
+        static var bannerAskAction: String { "Support_BannerAskAction".localize(defaultValue: "Turn on notifications") }
+        static var bannerDenied: String { "Support_BannerDenied".localize(defaultValue: "Notifications are off. You may miss our answers.") }
+        static var bannerDeniedAction: String { "Support_BannerDeniedAction".localize(defaultValue: "Open Settings") }
+        static var dismiss: String { "Support_Dismiss".localize(defaultValue: "Dismiss") }
     }
 }

@@ -16,7 +16,6 @@ final class VxSupportNavigationTests: XCTestCase {
     // MARK: - Opening a chat
 
     func testSelectingTicketPushesOntoOwnNavigationController() {
-        // `appController` outside any navigation is what a sheet and `showContactUs` without one pass.
         let controller = makeSupportController()
         let navigation = UINavigationController(rootViewController: controller)
         show(navigation)
@@ -24,7 +23,7 @@ final class VxSupportNavigationTests: XCTestCase {
         controller.didSelectTicket(ticket)
 
         XCTAssertEqual(navigation.viewControllers.count, 2)
-        XCTAssertTrue(navigation.viewControllers.last is TicketDetailController)
+        XCTAssertTrue(navigation.viewControllers.last is VxSupportChatController)
     }
 
     func testSelectingTicketTwicePushesOnce() {
@@ -36,6 +35,27 @@ final class VxSupportNavigationTests: XCTestCase {
         controller.didSelectTicket(ticket)
 
         XCTAssertEqual(navigation.viewControllers.count, 2)
+    }
+
+    func testWithoutChatsANewOneOpensOnce() {
+        let controller = makeSupportController(tickets: [])
+        let navigation = UINavigationController(rootViewController: controller)
+        show(navigation)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+
+        XCTAssertEqual(navigation.viewControllers.count, 2)
+        XCTAssertNil((navigation.viewControllers.last as? VxSupportChatController)?.model.ticketId)
+
+        navigation.popViewController(animated: false)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertEqual(navigation.viewControllers.count, 1)
+    }
+
+    func testWithChatsTheListStays() {
+        let navigation = UINavigationController(rootViewController: makeSupportController())
+        show(navigation)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertEqual(navigation.viewControllers.count, 1)
     }
 
     func testCloseButtonOnlyWhenRequested() {
@@ -113,9 +133,15 @@ final class VxSupportNavigationTests: XCTestCase {
         lastMessageCreatedAt: nil, createdAt: "2026-12-15T10:00:00.000Z", isSeen: true
     )
 
-    private func makeSupportController() -> VxSupportViewController {
-        VxSupportViewController(
-            viewModel: VxSupportViewModel(appController: UIViewController(), configuration: VxSupportConfiguration())
+    private let service = FakeSupportService()
+
+    /// Lists one chat unless told otherwise; an empty list opens a new chat by itself.
+    private func makeSupportController(tickets: [VxGetTicketsResponse]? = nil) -> VxSupportViewController {
+        service.list = tickets ?? [ticket]
+        // The notification permission cannot be read without a host app.
+        service.config = nil
+        return VxSupportViewController(
+            viewModel: VxSupportViewModel(configuration: VxSupportConfiguration(), service: service)
         )
     }
 

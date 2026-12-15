@@ -20,15 +20,47 @@ final class VxEndPointTests: XCTestCase {
         XCTAssertEqual(VxHubApi.getAppStoreVersion.path, "")
     }
 
-    func testTicketMessagePathContainsTicketId() {
-        let ticketId = "abc123"
-        let endpoint = VxHubApi.getTicketMessages(ticketId: ticketId)
-        XCTAssertEqual(endpoint.path, "support/tickets/\(ticketId)")
+    func testSupportChatEndpoints() {
+        let updates = VxHubApi.supportChatUpdates(ticketId: "abc123", after: 4)
+        XCTAssertEqual(updates.path, "support/tickets/abc123/updates")
+        XCTAssertEqual(updates.httpMethod, .get)
+        XCTAssertEqual(query(updates)?["after"] as? Int, 4)
+        XCTAssertNil(query(.supportChatUpdates(ticketId: "abc123", after: nil)))
+
+        XCTAssertEqual(VxHubApi.supportChatConfig(language: "tr").path, "support/chat/config")
+        XCTAssertEqual(query(.supportChatConfig(language: "tr"))?["language"] as? String, "tr")
+        XCTAssertEqual(VxHubApi.supportChatConsent(granted: false).path, "support/chat/consent")
+        XCTAssertEqual(VxHubApi.supportChatConsent(granted: false).httpMethod, .put)
+        XCTAssertEqual(body(.supportChatConsent(granted: false))?["granted"] as? Bool, false)
+        XCTAssertEqual(VxHubApi.pushToken("t").path, "device/push-token")
+        XCTAssertEqual(VxHubApi.pushToken("t").httpMethod, .put)
+        XCTAssertEqual(body(.pushToken("t"))?["fcm_token"] as? String, "t")
+    }
+
+    func testStartingAChatLeavesOutWhatIsNotKnown() {
+        let full = VxHubApi.startSupportChat(message: "Hi", starterId: "s1", language: "tr", clientMessageId: "c1")
+        XCTAssertEqual(full.path, "support/tickets")
+        XCTAssertEqual(full.httpMethod, .post)
+        XCTAssertEqual(body(full) as? [String: String], [
+            "client": "chat", "message": "Hi", "client_message_id": "c1", "starter_id": "s1", "language": "tr"
+        ])
+        let bare = VxHubApi.startSupportChat(message: "Hi", starterId: nil, language: nil, clientMessageId: "c1")
+        XCTAssertEqual(body(bare) as? [String: String], ["client": "chat", "message": "Hi", "client_message_id": "c1"])
+    }
+
+    private func query(_ endpoint: VxHubApi) -> Parameters? {
+        guard case .requestParametersAndHeaders(_, _, let parameters, _) = endpoint.task else { return nil }
+        return parameters
+    }
+
+    private func body(_ endpoint: VxHubApi) -> Parameters? {
+        guard case .requestParametersAndHeaders(let parameters, _, _, _) = endpoint.task else { return nil }
+        return parameters
     }
 
     func testCreateNewMessagePathContainsTicketId() {
         let ticketId = "xyz456"
-        let endpoint = VxHubApi.createNewMessage(ticketId: ticketId, message: "hello")
+        let endpoint = VxHubApi.createNewMessage(ticketId: ticketId, message: "hello", clientMessageId: "c1")
         XCTAssertEqual(endpoint.path, "support/tickets/\(ticketId)/messages")
     }
 
@@ -37,7 +69,6 @@ final class VxEndPointTests: XCTestCase {
         XCTAssertEqual(VxHubApi.deviceRegister.httpMethod, .post)
         XCTAssertEqual(VxHubApi.validatePurchase(transactionId: "t1").httpMethod, .post)
         XCTAssertEqual(VxHubApi.usePromoCode(promoCode: "pc").httpMethod, .post)
-        XCTAssertEqual(VxHubApi.createNewTicket(category: "c", message: "m").httpMethod, .post)
         XCTAssertEqual(VxHubApi.claimRetentionCoin.httpMethod, .post)
 
         // GET endpoints

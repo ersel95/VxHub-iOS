@@ -15,6 +15,7 @@ let package = Package(
         .library(name: "VxHubCore", targets: ["VxHubCore"]),
         .library(name: "VxHubRevenueCat", targets: ["VxHubRevenueCat"]),
         .library(name: "VxHubFirebase", targets: ["VxHubFirebase"]),
+        .library(name: "VxHubFirebasePush", targets: ["VxHubFirebasePush"]),
     ],
     dependencies: [
         .package(url: "https://github.com/RevenueCat/purchases-ios-spm", from: "5.7.0"),
@@ -54,6 +55,18 @@ let package = Package(
                 .product(name: "FirebaseAuth", package: "firebase-ios-sdk"),
             ],
             path: "Sources/VxHubFirebase"
+        ),
+
+        // MARK: - Optional Satellite Modules
+        // Not part of VxHub: FirebaseMessaging hooks into the app delegate of every app that links it.
+        .target(
+            name: "VxHubFirebasePush",
+            dependencies: [
+                "VxHubCore",
+                .product(name: "FirebaseCore", package: "firebase-ios-sdk"),
+                .product(name: "FirebaseMessaging", package: "firebase-ios-sdk"),
+            ],
+            path: "Sources/VxHubFirebasePush"
         ),
 
         // MARK: - Full Bundle (light mode - only mandatory modules)

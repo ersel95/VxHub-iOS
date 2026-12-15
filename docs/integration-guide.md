@@ -469,60 +469,62 @@ VxHub.shared.showContactUs(from: navigationController!, configuration: config)
 
 > **Important:** `showContactUs` pushes onto a navigation stack. The presenting VC must be inside a `UINavigationController`.
 
-### SwiftUI — Support Wrapper
+### SwiftUI — `VxSupportView`
 
 ```swift
-import SwiftUI
-import VxHub
+// On the app's own navigation: one navigation bar, with the app's title and back button
+NavigationLink("Contact Us") { VxSupportView() }
 
-struct SupportView: UIViewControllerRepresentable {
-    @Environment(\.dismiss) var dismiss
-
-    func makeUIViewController(context: Context) -> UINavigationController {
-        let config = VxSupportConfiguration()
-        let viewModel = VxSupportViewModel(
-            appController: UIViewController(),
-            configuration: config
-        )
-        let controller = VxSupportViewController(viewModel: viewModel)
-
-        let dismissButton = UIBarButtonItem(
-            image: UIImage(systemName: "xmark"),
-            style: .plain,
-            target: context.coordinator,
-            action: #selector(Coordinator.dismiss)
-        )
-        dismissButton.tintColor = .label
-        controller.navigationItem.leftBarButtonItem = dismissButton
-
-        let nav = UINavigationController()
-        nav.setViewControllers([controller], animated: false)
-        return nav
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
-
-    class Coordinator: NSObject {
-        let parent: SupportView
-        init(_ parent: SupportView) { self.parent = parent }
-        @objc func dismiss() { parent.dismiss() }
-    }
-
-    func updateUIViewController(_ vc: UINavigationController, context: Context) { }
-}
-
-// Usage:
-struct SettingsView: View {
-    @State private var showSupport = false
-
-    var body: some View {
-        Button("Contact Us") { showSupport = true }
-            .fullScreenCover(isPresented: $showSupport) {
-                SupportView().edgesIgnoringSafeArea(.all)
-            }
-    }
-}
+// Or as a sheet: the screen brings its own bar with a close button
+.sheet(isPresented: $showSupport) { VxSupportView() }
 ```
+
+### What the user gets
+
+A list of past chats and a live chat. With no chats yet, a new one opens right away. Everything below is
+set in the VxHub panel ("Support AI"); an app update is not needed:
+
+- **Starters:** sentences the user can send with one tap, per language.
+- **AI assistant:** answers with the user's own data and offers up to three replies. It only reads. With the
+  assistant off, the same chat goes to the team.
+- **Consent:** before the first message the user is asked whether their messages and data may go to the AI
+  provider. "Continue with the team" works without AI, and the choice can be changed in the chat's menu. Name
+  the provider in your privacy policy and in App Store Connect's privacy answers.
+- **Notification banner:** shown on the chat while notifications are not allowed, if the app can send any.
+
+### Translating the chat
+
+Add these keys to the project's localization in the panel. Without them the English text is shown, also to
+users of other languages, so translate at least the `Support_Consent…` keys before turning the assistant on.
+
+| Key | English |
+|---|---|
+| `Support_AssistantName` | {name} Assistant |
+| `Support_TeamName` | Support Team |
+| `Support_Typing` | Typing |
+| `Support_Send` | Send |
+| `Support_NotSent` | Not sent. Tap to try again. |
+| `Support_Limited` | You have sent a lot of messages. Please try again later. |
+| `Support_LoadFailed` | The chat could not be loaded. |
+| `Support_ListFailed` | Your chats could not be loaded. |
+| `Support_Retry` | Try again |
+| `Support_ConsentTitle` | Get an instant answer from AI? |
+| `Support_ConsentBody` | To answer you right away, your messages and the account and usage data needed for your question are sent to {provider}, an AI provider. You can change this later in the chat menu. |
+| `Support_ConsentAccept` | Allow and continue |
+| `Support_ConsentDecline` | Continue with the team |
+| `Support_PrivacyPolicy` | Privacy Policy |
+| `Support_Menu` | Chat options |
+| `Support_StopAI` | Stop sharing with AI |
+| `Support_UseAI` | Allow AI answers |
+| `Support_NotChanged` | Your choice could not be saved. Please check your connection and try again. |
+| `Support_OK` | OK |
+| `Support_BannerAsk` | Want to know when we answer? |
+| `Support_BannerAskAction` | Turn on notifications |
+| `Support_BannerDenied` | Notifications are off. You may miss our answers. |
+| `Support_BannerDeniedAction` | Open Settings |
+| `Support_Dismiss` | Dismiss |
+
+Keep `{name}` and `{provider}` as they are.
 
 ### Check Unseen Tickets
 
@@ -535,6 +537,38 @@ VxHub.shared.getTicketsUnseenStatus { hasUnseen, error in
 // Async
 let (hasUnseen, _) = try await VxHub.shared.getTicketsUnseenStatus()
 ```
+
+## Firebase Push (optional)
+
+Support answers and other notifications can be sent through the app's own Firebase project.
+
+1. Add the **`VxHubFirebasePush`** product of this package to the app target. It is not part of `VxHub`,
+   because linking FirebaseMessaging changes how the app delegate works.
+2. Add the Push Notifications capability.
+3. Info.plist: `FirebaseAppDelegateProxyEnabled` = `NO`.
+4. Register it before the SDK starts, and hand over the APNs token:
+
+```swift
+import VxHub
+import VxHubFirebasePush
+
+func application(_ application: UIApplication,
+                 didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+    VxFirebasePush.register()
+    VxHub.shared.initialize(config: config, delegate: self, launchOptions: launchOptions, application: application)
+    return true
+}
+
+func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+    VxHub.shared.setAPNsToken(deviceToken)   // the Data version; the String one does not reach Firebase
+}
+```
+
+5. In the Firebase Console upload the APNs key. In the VxHub panel, "3rd Parties": upload
+   `GoogleService-Info.plist` and, under "Firebase push notifications", the service account file.
+
+The SDK asks iOS for the token on every launch once notifications are allowed, and reports the FCM token to the
+backend by itself. When to ask for the permission is up to the app; the support chat offers it too.
 
 ## 10. Promo Codes & QR Login
 

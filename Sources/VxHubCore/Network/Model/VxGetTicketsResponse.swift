@@ -13,4 +13,6 @@ public struct VxGetTicketsResponse: Codable, Sendable {
     let lastMessageCreatedAt: String?
     let createdAt: String
     let isSeen: Bool?
+    /// What the chat is about. Missing on tickets from before the chat.
+    var title: String?
 }

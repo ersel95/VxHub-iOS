@@ -18,7 +18,7 @@ VxHub is a Swift Package for iOS 16+ that provides in-app purchases, analytics, 
 - [VxHub.swift](Sources/VxHub/VxHub.swift): Core singleton — all public API methods
 - [VxHubConfig.swift](Sources/VxHub/Configs/VxHubConfig.swift): Configuration struct
 - [VxMainPaywallConfiguration.swift](Sources/VxHub/Paywalls/VxMainPaywall/VxMainPaywallConfiguration.swift): Paywall UI config
-- [VxSupportConfiguration.swift](Sources/VxHub/Support/VxSupportConfiguration.swift): Support UI theme config
+- [VxSupportConfiguration.swift](Sources/VxHubCore/Support/VxSupportConfiguration.swift): Support UI theme config
 - [Example App](VxHubExample/VxHubExample/VxHubExampleApp.swift): Working reference integration
 
 ## Install

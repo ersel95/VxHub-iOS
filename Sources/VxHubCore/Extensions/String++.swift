@@ -95,3 +95,14 @@ public extension String  {
         return self
     }
 }
+
+extension String {
+    /// The date in a server timestamp.
+    var vxISODate: Date? {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = formatter.date(from: self) { return date }
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter.date(from: self)
+    }
+}

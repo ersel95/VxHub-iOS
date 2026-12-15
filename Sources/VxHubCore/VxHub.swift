@@ -250,6 +250,7 @@ final public class VxHub : NSObject, @unchecked Sendable{
     public func setAPNsToken(_ deviceToken: Data) {
         let token = deviceToken.map { String(format: "%02.2hhx", $0) }.joined()
         _apnsToken = token
+        VxFirebasePushCoordinator.shared.setAPNsToken(deviceToken)
         VxLogger.shared.info("APNs token set: \(token.prefix(12))...")
     }
 
@@ -586,6 +587,7 @@ final public class VxHub : NSObject, @unchecked Sendable{
                                            thirdPartyInfos: response?.thirdParty,
                                            support: response?.support,
                                            social: response?.social)
+            VxFirebasePushCoordinator.shared.retry()
             
             self.remoteConfig = remoteConfig ?? [:]
             
@@ -1653,6 +1655,7 @@ internal extension VxHub {
                                        thirdPartyInfos: response.thirdParty,
                                        support: response.support,
                                        social: response.social)
+        VxFirebasePushCoordinator.shared.retry()
         self.remoteConfig = remoteConfig
         self.isPremium = deviceInfo?.deviceProfile?.premiumStatus == true
         self.balance = deviceInfo?.deviceProfile?.balance ?? 0
@@ -2031,6 +2034,7 @@ private extension VxHub {
                         if let url {
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
                                 firebaseProvider.configure(path: url)
+                                VxFirebasePushCoordinator.shared.firebaseConfigured()
                                 VxProviderRegistry.shared.purchaseProvider?.setFirebaseAppInstanceID(firebaseProvider.appInstanceId)
                             }
                         } else {
@@ -2038,6 +2042,7 @@ private extension VxHub {
                             let manager = VxFileManager()
                             let savedFileURL = manager.vxHubDirectoryURL(for: .thirdPartyDir).appendingPathComponent(fileName)
                             firebaseProvider.configure(path: savedFileURL)
+                            VxFirebasePushCoordinator.shared.firebaseConfigured()
                             VxProviderRegistry.shared.purchaseProvider?.setFirebaseAppInstanceID(firebaseProvider.appInstanceId)
                         }
                     }
@@ -2826,12 +2831,14 @@ private extension VxHub {
                         if let firebaseProvider = VxProviderRegistry.shared.firebaseProvider {
                             if let url {
                                 firebaseProvider.configure(path: url)
+                                VxFirebasePushCoordinator.shared.firebaseConfigured()
                                 VxProviderRegistry.shared.purchaseProvider?.setFirebaseAppInstanceID(firebaseProvider.appInstanceId)
                             } else {
                                 let fileName = "GoogleService-Info.plist"
                                 let manager = VxFileManager()
                                 let savedFileURL = manager.vxHubDirectoryURL(for: .thirdPartyDir).appendingPathComponent(fileName)
                                 firebaseProvider.configure(path: savedFileURL)
+                                VxFirebasePushCoordinator.shared.firebaseConfigured()
                                 VxProviderRegistry.shared.purchaseProvider?.setFirebaseAppInstanceID(firebaseProvider.appInstanceId)
                             }
                         }

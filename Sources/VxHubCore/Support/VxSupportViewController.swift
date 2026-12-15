@@ -34,6 +34,7 @@ final public class VxSupportViewController: VxNiblessViewController {
         super.viewDidLoad()
         setupNavigation()
         observeLoadingState()
+        openFirstChatWhenEmpty()
     }
     
     public override func viewWillAppear(_ animated: Bool) {
@@ -57,6 +58,7 @@ final public class VxSupportViewController: VxNiblessViewController {
             target: self,
             action: #selector(newTicketButtonTapped)
         )
+        newTicketButton.accessibilityLabel = VxLocalizables.Support.newChatButtonText
         navigationItem.rightBarButtonItem = newTicketButton
         if showsCloseButton {
             navigationItem.leftBarButtonItem = UIBarButtonItem(
@@ -68,12 +70,19 @@ final public class VxSupportViewController: VxNiblessViewController {
     }
     
     @objc private func newTicketButtonTapped() {
-        showNewTicketOptions()
+        startNewChat()
     }
 
-    func showNewTicketOptions() {
-        guard !viewModel.loadingStatePublisher.value else { return }
-        rootView.showTicketBottomSheet()
+    /// With no chats to list, the first thing to see is a new one. Once: going back shows the list.
+    private func openFirstChatWhenEmpty() {
+        viewModel.$hasLoaded
+            .first { $0 }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self, self.viewModel.tickets.isEmpty else { return }
+                self.startNewChat(animated: false)
+            }
+            .store(in: &disposeBag)
     }
     
     private func observeLoadingState() {
@@ -87,24 +96,32 @@ final public class VxSupportViewController: VxNiblessViewController {
 }
 
 extension VxSupportViewController: @preconcurrency VxSupportRootViewDelegate {
-    func createNewTicket(_ newTicket: String) {
-        viewModel.isNewTicket = true
-        open(TicketDetailController(viewModel: viewModel, newTicket: newTicket))
-    }
-    
-    func didSelectTicket(_ ticket: VxGetTicketsResponse) {
-        open(TicketDetailController(viewModel: viewModel, ticket: ticket))
+    func startNewChat() {
+        startNewChat(animated: true)
     }
 
-    private func open(_ detailController: TicketDetailController) {
+    func didSelectTicket(_ ticket: VxGetTicketsResponse) {
+        open(ticketId: ticket.id, animated: true)
+    }
+
+    private func startNewChat(animated: Bool) {
+        open(ticketId: nil, animated: animated)
+    }
+
+    private func open(ticketId: String?, animated: Bool) {
         // Already on its way to a chat: a second quick tap must not open another one.
         guard let navigationController,
               let top = navigationController.topViewController,
               sequence(first: self as UIViewController, next: \.parent).contains(where: { $0 === top })
         else { return }
-        detailController.stylesNavigationBar = stylesNavigationBar
-        detailController.hidesBottomBarWhenPushed = true
-        navigationController.pushViewController(detailController, animated: true)
+        let chat = VxSupportChatController(
+            ticketId: ticketId,
+            configuration: viewModel.configuration,
+            service: viewModel.service
+        )
+        chat.stylesNavigationBar = stylesNavigationBar
+        chat.hidesBottomBarWhenPushed = true
+        navigationController.pushViewController(chat, animated: animated)
     }
 }
 #endif

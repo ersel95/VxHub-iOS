@@ -29,7 +29,7 @@ public class VxNetworkManager : @unchecked Sendable {
 
     // MARK: - Private async helpers
 
-    private func validateHTTPResponse(_ response: URLResponse) throws -> HTTPURLResponse {
+    func validateHTTPResponse(_ response: URLResponse) throws -> HTTPURLResponse {
         guard let httpResponse = response as? HTTPURLResponse else {
             throw VxHubError.unknown("Invalid response type")
         }
@@ -42,7 +42,7 @@ public class VxNetworkManager : @unchecked Sendable {
         }
     }
 
-    private func decodeResponse<T: Decodable>(_ type: T.Type, data: Data, response: URLResponse) throws -> T {
+    func decodeResponse<T: Decodable>(_ type: T.Type, data: Data, response: URLResponse) throws -> T {
         let httpResponse = try validateHTTPResponse(response)
         guard !data.isEmpty else {
             throw VxHubError.noData
@@ -298,77 +298,15 @@ public class VxNetworkManager : @unchecked Sendable {
         }
     }
 
-    // MARK: - Create New Ticket (Async)
-
-    func createNewTicket(category: String, message: String) async throws -> VxCreateTicketSuccessResponse {
-        let (data, response) = try await router.request(.createNewTicket(category: category, message: message))
-        return try decodeResponse(VxCreateTicketSuccessResponse.self, data: data, response: response)
-    }
-
-    func createNewTicket(category: String, message: String, completion: @escaping @Sendable (VxCreateTicketSuccessResponse?) -> Void) {
-        Task {
-            do {
-                let ticket = try await createNewTicket(category: category, message: message)
-                await MainActor.run {
-                    completion(ticket)
-                }
-            } catch {
-                VxLogger.shared.warning("Please check your network connection")
-                await MainActor.run {
-                    completion(nil)
-                }
-            }
-        }
-    }
-
-    // MARK: - Create New Message (Async)
-
-    func createNewMessage(ticketId: String, message: String) async throws -> Message {
-        let (data, response) = try await router.request(.createNewMessage(ticketId: ticketId, message: message))
-        return try decodeResponse(Message.self, data: data, response: response)
-    }
-
-    func createNewMessage(ticketId: String, message: String, completion: @escaping @Sendable (Message?) -> Void) {
-        Task {
-            do {
-                let message = try await createNewMessage(ticketId: ticketId, message: message)
-                await MainActor.run {
-                    completion(message)
-                }
-            } catch {
-                VxLogger.shared.warning("Please check your network connection")
-                await MainActor.run {
-                    completion(nil)
-                }
-            }
-        }
-    }
-
     public func sendConversationData(_ conversionInfo : [AnyHashable: Any]) {
         router.request(.sendConversationInfo(conversionInfo: conversionInfo)) { _, res, _ in }
     }
 
-    // MARK: - Get Ticket Messages By Id (Async)
+    // MARK: - Push Token (Async)
 
-    func getTicketMessagesById(ticketId: String) async throws -> VxGetTicketMessagesResponse {
-        let (data, response) = try await router.request(.getTicketMessages(ticketId: ticketId))
-        return try decodeResponse(VxGetTicketMessagesResponse.self, data: data, response: response)
-    }
-
-    func getTicketMessagesById(ticketId: String, completion: @escaping @Sendable (VxGetTicketMessagesResponse?) -> Void) {
-        Task {
-            do {
-                let messages = try await getTicketMessagesById(ticketId: ticketId)
-                await MainActor.run {
-                    completion(messages)
-                }
-            } catch {
-                VxLogger.shared.warning("Please check your network connection")
-                await MainActor.run {
-                    completion(nil)
-                }
-            }
-        }
+    func setPushToken(_ token: String) async throws {
+        let (_, response) = try await router.request(.pushToken(token))
+        _ = try validateHTTPResponse(response)
     }
 
     // MARK: - Approve QR Code (Async)

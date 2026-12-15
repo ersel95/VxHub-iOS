@@ -16,9 +16,12 @@ internal enum VxHubApi: @unchecked Sendable {
     case getProducts
     case sendConversationInfo(conversionInfo: [AnyHashable : Any])
     case getTickets
-    case createNewTicket(category: String, message: String)
-    case getTicketMessages(ticketId: String)
-    case createNewMessage(ticketId: String, message: String)
+    case createNewMessage(ticketId: String, message: String, clientMessageId: String)
+    case startSupportChat(message: String, starterId: String?, language: String?, clientMessageId: String)
+    case supportChatUpdates(ticketId: String, after: Int?)
+    case supportChatConfig(language: String?)
+    case supportChatConsent(granted: Bool)
+    case pushToken(String)
     case approveQrLogin(token: String)
     case deleteDevice
     case getTicketsUnseenStatus
@@ -89,11 +92,17 @@ extension VxHubApi: EndPointType {
             return "device/conversion"
         case .getTickets:
             return "support/tickets"
-        case .createNewTicket:
+        case .startSupportChat:
             return "support/tickets"
-        case .getTicketMessages(let ticketId):
-            return "support/tickets/\(ticketId)"
-        case .createNewMessage(let ticketId, _):
+        case .supportChatUpdates(let ticketId, _):
+            return "support/tickets/\(ticketId)/updates"
+        case .supportChatConfig:
+            return "support/chat/config"
+        case .supportChatConsent:
+            return "support/chat/consent"
+        case .pushToken:
+            return "device/push-token"
+        case .createNewMessage(let ticketId, _, _):
             return "support/tickets/\(ticketId)/messages"
         case .getTicketsUnseenStatus:
             return "support/unseen"
@@ -146,10 +155,12 @@ extension VxHubApi: EndPointType {
     
     var httpMethod: HTTPMethod {
         switch self {
-        case .deviceRegister, .validatePurchase, .socialLogin, .usePromoCode, .sendConversationInfo, .createNewTicket, .createNewMessage, .approveQrLogin, .claimRetentionCoin, .afterPurchaseCheck, .restoreVerification, .sessionEvents, .sessionStart, .sessionEnd, .spendCoins:
+        case .deviceRegister, .validatePurchase, .socialLogin, .usePromoCode, .sendConversationInfo, .startSupportChat, .createNewMessage, .approveQrLogin, .claimRetentionCoin, .afterPurchaseCheck, .restoreVerification, .sessionEvents, .sessionStart, .sessionEnd, .spendCoins:
             return .post
-        case .getProducts, .getTickets, .getTicketMessages, .getTicketsUnseenStatus, .getAppStoreVersion:
+        case .getProducts, .getTickets, .supportChatUpdates, .supportChatConfig, .getTicketsUnseenStatus, .getAppStoreVersion:
             return .get
+        case .supportChatConsent, .pushToken:
+            return .put
         case .deleteDevice:
             return .delete
         case .authRegister, .authLogin, .authSocialLogin, .authRefresh, .authLogout, .authForgotPassword,
@@ -205,7 +216,7 @@ extension VxHubApi: EndPointType {
     
     var task: HTTPTask {
         switch self {
-        case .getProducts, .getTickets, .getTicketMessages, .deleteDevice, .getTicketsUnseenStatus, .claimRetentionCoin, .getAppStoreVersion:
+        case .getProducts, .getTickets, .deleteDevice, .getTicketsUnseenStatus, .claimRetentionCoin, .getAppStoreVersion:
             return .requestParametersAndHeaders(bodyParameters: .none, bodyEncoding: .urlEncoding, urlParameters: .none, additionHeaders: headers)
         case .deviceRegister:
             guard let deviceConfig = VxHub.shared.deviceConfig else {
@@ -267,18 +278,22 @@ extension VxHubApi: EndPointType {
                                               bodyEncoding: .jsonEncoding,
                                               urlParameters: .none,
                                               additionHeaders: headers)
-        case .createNewTicket(let category, let message):
-            let parameters : [String: Any] = [
-                "category": category,
-                "message": message
-            ]
+        case .startSupportChat(let message, let starterId, let language, let clientMessageId):
+            var parameters: Parameters = ["client": "chat", "message": message, "client_message_id": clientMessageId]
+            if let starterId { parameters["starter_id"] = starterId }
+            if let language { parameters["language"] = language }
             return .requestParametersAndHeaders(bodyParameters: parameters, bodyEncoding: .jsonEncoding, urlParameters: .none, additionHeaders: headers)
-            
-        case .createNewMessage(_, let message):
-            let parameters : [String: Any] = [
-                "message": message
-            ]
+        case .createNewMessage(_, let message, let clientMessageId):
+            let parameters: Parameters = ["message": message, "client_message_id": clientMessageId]
             return .requestParametersAndHeaders(bodyParameters: parameters, bodyEncoding: .jsonEncoding, urlParameters: .none, additionHeaders: headers)
+        case .supportChatUpdates(_, let after):
+            return .requestParametersAndHeaders(bodyParameters: .none, bodyEncoding: .urlEncoding, urlParameters: after.map { ["after": $0] }, additionHeaders: headers)
+        case .supportChatConfig(let language):
+            return .requestParametersAndHeaders(bodyParameters: .none, bodyEncoding: .urlEncoding, urlParameters: language.map { ["language": $0] }, additionHeaders: headers)
+        case .supportChatConsent(let granted):
+            return .requestParametersAndHeaders(bodyParameters: ["granted": granted], bodyEncoding: .jsonEncoding, urlParameters: .none, additionHeaders: headers)
+        case .pushToken(let token):
+            return .requestParametersAndHeaders(bodyParameters: ["fcm_token": token], bodyEncoding: .jsonEncoding, urlParameters: .none, additionHeaders: headers)
         case .approveQrLogin(let token):
             let params: [String: String] = [
                 "token": token

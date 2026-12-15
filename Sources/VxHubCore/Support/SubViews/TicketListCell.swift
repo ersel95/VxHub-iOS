@@ -120,8 +120,14 @@ final class TicketListCell: UITableViewCell {
         ])
     }
     
+    /// The time today, the day before that.
+    private static func dateText(_ date: Date) -> String {
+        let isToday = Calendar.current.isDateInToday(date)
+        return DateFormatter.localizedString(from: date, dateStyle: isToday ? .none : .short, timeStyle: isToday ? .short : .none)
+    }
+
     func configure(with ticket: VxGetTicketsResponse, configuration: VxSupportConfiguration) {
-        titleLabel.text = ticket.category.localize()
+        titleLabel.text = ticket.title.flatMap { $0.isEmpty ? nil : $0 } ?? ticket.category.localize()
         titleLabel.textColor = configuration.listingItemTitleColor
         titleLabel.setFont(configuration.font, size: 14, weight: .semibold)
         
@@ -129,7 +135,7 @@ final class TicketListCell: UITableViewCell {
         descriptionLabel.textColor = configuration.listingDescriptionColor
         descriptionLabel.setFont(configuration.font, size: 12, weight: .regular)
 
-        dateLabel.text =  ticket.lastMessageCreatedAt?.formattedDate()
+        dateLabel.text = ticket.lastMessageCreatedAt?.vxISODate.map(Self.dateText)
         dateLabel.textColor = configuration.listingDateColor
         dateLabel.setFont(configuration.font, size: 10, weight: .medium)
         

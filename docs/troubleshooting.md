@@ -78,18 +78,12 @@ func applicationDidBecomeActive(_ application: UIApplication) {
 
 Without this, the device won't re-register and data may become stale.
 
-## Support view doesn't appear
+## No notification arrives for a support answer
 
-**Cause:** `showContactUs` requires a `UINavigationController`.
-
-**Fix:** The presenting view controller must be embedded in a navigation stack:
-
-```swift
-// Correct — VC has a navigation controller
-VxHub.shared.showContactUs(from: self) // self is inside UINavigationController
-
-// For SwiftUI, wrap in UINavigationController manually (see integration guide)
-```
+1. The panel's "3rd Parties" page must have the service account, and the Firebase Console the app's APNs key.
+2. `setAPNsToken(_:)` must get the `Data` token, not a string.
+3. `VxFirebasePush.register()` must run before `initialize`.
+4. A phone is needed: look for "No FCM token" in the log.
 
 ## Swift 6 concurrency warnings
 

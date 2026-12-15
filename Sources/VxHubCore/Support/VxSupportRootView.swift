@@ -10,7 +10,7 @@ import UIKit
 import Combine
 
 protocol VxSupportRootViewDelegate: AnyObject {
-    func createNewTicket(_ newTicket: String)
+    func startNewChat()
     func didSelectTicket(_ ticket: VxGetTicketsResponse)
 }
 
@@ -18,8 +18,6 @@ final public class VxSupportRootView: VxNiblessView {
     private let viewModel: VxSupportViewModel
     private var disposeBag = Set<AnyCancellable>()
     weak var delegate: VxSupportRootViewDelegate?
-    private var ticketsBottomSheetView: TicketsBottomSheetView?
-    private var dimmedView: UIView?
     
     private lazy var containerView: UIView = {
         let view = UIView()
@@ -72,6 +70,8 @@ final public class VxSupportRootView: VxNiblessView {
     private lazy var emptyChatTitleLabel: VxLabel = {
         let label = VxLabel()
         label.text = VxLocalizables.Support.emptyTicketTitleLabel
+        label.numberOfLines = 0
+        label.textAlignment = .center
         label.setFont(viewModel.configuration.font, size: 14, weight: .medium)
         label.textColor = viewModel.configuration.listingDescriptionColor
         label.translatesAutoresizingMaskIntoConstraints = false
@@ -99,7 +99,11 @@ final public class VxSupportRootView: VxNiblessView {
     }()
     
     @objc private func newTicketButtonTapped() {
-        showTicketBottomSheet()
+        if viewModel.loadFailed {
+            viewModel.fetchTickets()
+        } else {
+            delegate?.startNewChat()
+        }
     }
     
     private lazy var refreshControl: UIRefreshControl = {
@@ -254,83 +258,10 @@ final public class VxSupportRootView: VxNiblessView {
 
     private func updateViewsVisibility() {
         let isEmpty = viewModel.tickets.isEmpty
+        emptyChatTitleLabel.text = viewModel.loadFailed ? VxLocalizables.Support.listFailed : VxLocalizables.Support.emptyTicketTitleLabel
+        newChatButton.setTitle(viewModel.loadFailed ? VxLocalizables.Support.retry : VxLocalizables.Support.newChatButtonText, for: .normal)
         emptyTicketContainerStackView.isHidden = !isEmpty
         ticketsTableView.isHidden = isEmpty
-    }
-    
-    func showTicketBottomSheet() {
-        guard ticketsBottomSheetView == nil else { return }
-        
-        let dimmedView = UIView()
-        dimmedView.backgroundColor = UIColor.black.withAlphaComponent(0.3)
-        dimmedView.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(dimmedView)
-        self.dimmedView = dimmedView
-        
-        let tapGesture = UITapGestureRecognizer(target: self, action: #selector(dismissBottomSheetOnly))
-        dimmedView.addGestureRecognizer(tapGesture)
-        
-        let bottomSheetView = TicketsBottomSheetView(configuration: viewModel.configuration) { [weak self] newTicket in
-            guard let self else { return }
-            self.dismissBottomSheet { [weak self] in
-                guard let self = self else { return }
-                self.delegate?.createNewTicket(newTicket)
-            }
-        }
-
-        bottomSheetView.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(bottomSheetView)
-        ticketsBottomSheetView = bottomSheetView
-        
-        NSLayoutConstraint.activate([
-            dimmedView.leadingAnchor.constraint(equalTo: leadingAnchor),
-            dimmedView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            dimmedView.topAnchor.constraint(equalTo: topAnchor),
-            dimmedView.bottomAnchor.constraint(equalTo: bottomAnchor),
-            
-            bottomSheetView.leadingAnchor.constraint(equalTo: leadingAnchor),
-            bottomSheetView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            bottomSheetView.bottomAnchor.constraint(equalTo: bottomAnchor),
-            bottomSheetView.heightAnchor.constraint(equalToConstant: 349)
-        ])
-        
-        bottomSheetView.transform = CGAffineTransform(translationX: 0, y: 349)
-        bottomSheetView.alpha = 0
-        dimmedView.alpha = 0
-
-        UIView.animate(withDuration: 0.3, delay: 0, options: .curveEaseOut, animations: {
-            bottomSheetView.transform = .identity
-            bottomSheetView.alpha = 1
-            dimmedView.alpha = 1
-        })
-    }
-    
-    @objc private func dismissBottomSheetOnly() {
-        dismissBottomSheet(completion: nil)
-    }
-    
-    @objc func dismissBottomSheet(completion: (() -> Void)? = nil) {
-        guard let bottomSheet = ticketsBottomSheetView,
-              let dimmedView = dimmedView else {
-            completion?()
-            return
-        }
-
-        let localBottomSheet = bottomSheet
-        let localDimmedView = dimmedView
-        
-        self.ticketsBottomSheetView = nil
-        self.dimmedView = nil
-
-        UIView.animate(withDuration: 0.3, delay: 0, options: .curveEaseIn, animations: {
-            localBottomSheet.transform = CGAffineTransform(translationX: 0, y: localBottomSheet.frame.height)
-            localBottomSheet.alpha = 0
-            localDimmedView.alpha = 0
-        }) { _ in
-            localBottomSheet.removeFromSuperview()
-            localDimmedView.removeFromSuperview()
-            completion?()
-        }
     }
 }
 

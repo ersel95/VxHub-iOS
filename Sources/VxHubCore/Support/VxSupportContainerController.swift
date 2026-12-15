@@ -40,14 +40,14 @@ final class VxSupportContainerController: UIViewController {
     }
 
     func startNewChat() {
-        supportController?.showNewTicketOptions()
+        supportController?.startNewChat()
     }
 
     private func embedSupportIfNeeded() {
         guard supportController == nil else { return }
 
         let controller = VxSupportViewController(
-            viewModel: VxSupportViewModel(appController: self, configuration: configuration)
+            viewModel: VxSupportViewModel(configuration: configuration)
         )
         supportController = controller
 
