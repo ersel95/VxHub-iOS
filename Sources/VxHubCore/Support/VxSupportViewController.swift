@@ -13,6 +13,11 @@ final public class VxSupportViewController: VxNiblessViewController {
     private let viewModel: VxSupportViewModel
     private var rootView: VxSupportRootView!
     private var disposeBag = Set<AnyCancellable>()
+
+    /// Off when the bar belongs to the app's SwiftUI navigation, whose look is the app's own.
+    var stylesNavigationBar = true
+    /// For a screen presented without anything else to leave it with.
+    var showsCloseButton = false
     
     public init(viewModel: VxSupportViewModel) {
         self.viewModel = viewModel
@@ -38,11 +43,13 @@ final public class VxSupportViewController: VxNiblessViewController {
     
     private func setupNavigation() {
         title = VxLocalizables.Support.navigationTitle
-        navigationController?.navigationBar.tintColor = viewModel.configuration.navigationTintColor
-        navigationController?.navigationBar.titleTextAttributes = [
-            .foregroundColor: viewModel.configuration.navigationTintColor,
-            .font: UIFont.systemFont(ofSize: 16, weight: .bold)
-        ]
+        if stylesNavigationBar {
+            navigationController?.navigationBar.tintColor = viewModel.configuration.navigationTintColor
+            navigationController?.navigationBar.titleTextAttributes = [
+                .foregroundColor: viewModel.configuration.navigationTintColor,
+                .font: UIFont.systemFont(ofSize: 16, weight: .bold)
+            ]
+        }
         
         let newTicketButton = UIBarButtonItem(
             image: UIImage(named: "new_chat_icon", in: .module, compatibleWith: nil),
@@ -51,10 +58,21 @@ final public class VxSupportViewController: VxNiblessViewController {
             action: #selector(newTicketButtonTapped)
         )
         navigationItem.rightBarButtonItem = newTicketButton
+        if showsCloseButton {
+            navigationItem.leftBarButtonItem = UIBarButtonItem(
+                systemItem: .close,
+                primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) }
+            )
+        }
         navigationItem.backBarButtonItem = UIBarButtonItem(title: "", style: .plain, target: nil, action: nil)
     }
     
     @objc private func newTicketButtonTapped() {
+        showNewTicketOptions()
+    }
+
+    func showNewTicketOptions() {
+        guard !viewModel.loadingStatePublisher.value else { return }
         rootView.showTicketBottomSheet()
     }
     
@@ -71,17 +89,22 @@ final public class VxSupportViewController: VxNiblessViewController {
 extension VxSupportViewController: @preconcurrency VxSupportRootViewDelegate {
     func createNewTicket(_ newTicket: String) {
         viewModel.isNewTicket = true
-        let detailController = TicketDetailController(viewModel: viewModel, newTicket: newTicket)
-        detailController.hidesBottomBarWhenPushed = true
-        viewModel.appController.navigationController?.pushViewController(detailController, animated: true)
-//        navigationController?.pushViewController(detailController, animated: true) // VxHubExample burdan test edilmeli
+        open(TicketDetailController(viewModel: viewModel, newTicket: newTicket))
     }
     
     func didSelectTicket(_ ticket: VxGetTicketsResponse) {
-        let detailController = TicketDetailController(viewModel: viewModel, ticket: ticket)
+        open(TicketDetailController(viewModel: viewModel, ticket: ticket))
+    }
+
+    private func open(_ detailController: TicketDetailController) {
+        // Already on its way to a chat: a second quick tap must not open another one.
+        guard let navigationController,
+              let top = navigationController.topViewController,
+              sequence(first: self as UIViewController, next: \.parent).contains(where: { $0 === top })
+        else { return }
+        detailController.stylesNavigationBar = stylesNavigationBar
         detailController.hidesBottomBarWhenPushed = true
-        viewModel.appController.navigationController?.pushViewController(detailController, animated: true)
-//        navigationController?.pushViewController(detailController, animated: true) // VxHubExample burdan test edilmeli
+        navigationController.pushViewController(detailController, animated: true)
     }
 }
 #endif

@@ -1331,6 +1331,7 @@ final public class VxHub : NSObject, @unchecked Sendable{
                 controller.hidesBottomBarWhenPushed = true
                 navController.pushViewController(controller, animated: true)
             } else {
+                controller.showsCloseButton = true
                 let navController = UINavigationController(rootViewController: controller)
                 navController.modalPresentationStyle = .fullScreen
                 vc.present(navController, animated: true)

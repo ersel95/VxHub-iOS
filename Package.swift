@@ -71,7 +71,9 @@ let package = Package(
         .testTarget(
             name: "VxHubTests",
             dependencies: ["VxHub"],
-            path: "Tests/VxHubTests"
+            path: "Tests/VxHubTests",
+            // Tests VxHubBanner, which light mode does not build.
+            exclude: ["Managers/VxBannerManagerTests.swift"]
         ),
     ]
 )

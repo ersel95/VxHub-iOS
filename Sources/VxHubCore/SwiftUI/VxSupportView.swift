@@ -9,10 +9,12 @@
 import SwiftUI
 import UIKit
 
-/// A SwiftUI wrapper for presenting the VxHub customer support screen.
+/// The VxHub customer support screen.
 ///
-/// The support screen is embedded inside a `UINavigationController` because it uses
-/// UIKit push navigation internally for ticket detail views.
+/// Push it onto the app's navigation or present it on its own; there is one navigation bar either
+/// way. Pushed, it uses the app's bar with the app's colors and title, and names itself only if the
+/// app sets no title. Presented without a navigation stack, it brings its own bar with a close
+/// button.
 ///
 /// Usage:
 /// ```swift
@@ -26,46 +28,53 @@ import UIKit
 /// }
 /// ```
 @available(iOS 16.0, *)
-public struct VxSupportView: UIViewControllerRepresentable {
-
-    // MARK: - Properties
+public struct VxSupportView: View {
 
     private let configuration: VxSupportConfiguration
+    @StateObject private var actions = VxSupportActions()
 
-    // MARK: - Initializer
-
-    /// Creates a SwiftUI-compatible support view.
     /// - Parameter configuration: The support UI configuration (colors, fonts, images).
     ///   Uses default values if not provided.
     public init(configuration: VxSupportConfiguration = VxSupportConfiguration()) {
         self.configuration = configuration
     }
 
-    // MARK: - UIViewControllerRepresentable
+    public var body: some View {
+        VxSupportContainerView(configuration: configuration, actions: actions)
+            .ignoresSafeArea()
+            // Shows in the app's bar; without one around, the support screen's own bar has the button.
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button {
+                        actions.container?.startNewChat()
+                    } label: {
+                        Image("new_chat_icon", bundle: .module).renderingMode(.template)
+                    }
+                    .accessibilityLabel(VxLocalizables.Support.newChatButtonText)
+                }
+            }
+    }
+}
 
-    public func makeUIViewController(context: Context) -> UINavigationController {
-        // Create a lightweight host VC that will serve as the appController
-        // for the VxSupportViewModel (it uses appController for push navigation).
-        let hostController = UIViewController()
-        hostController.view.backgroundColor = .clear
+/// Lets the SwiftUI toolbar reach the controller behind the screen.
+@available(iOS 16.0, *)
+@MainActor
+private final class VxSupportActions: ObservableObject {
+    weak var container: VxSupportContainerController?
+}
 
-        let navigationController = UINavigationController(rootViewController: hostController)
+@available(iOS 16.0, *)
+private struct VxSupportContainerView: UIViewControllerRepresentable {
+    let configuration: VxSupportConfiguration
+    let actions: VxSupportActions
 
-        // Build the support VC using the same pattern as VxHub.shared.showContactUs
-        let viewModel = VxSupportViewModel(
-            appController: navigationController,
-            configuration: configuration
-        )
-        let supportController = VxSupportViewController(viewModel: viewModel)
-        supportController.hidesBottomBarWhenPushed = true
-
-        // Replace the host with the support VC so the user sees it immediately
-        navigationController.setViewControllers([supportController], animated: false)
-
-        return navigationController
+    func makeUIViewController(context: Context) -> VxSupportContainerController {
+        let container = VxSupportContainerController(configuration: configuration)
+        actions.container = container
+        return container
     }
 
-    public func updateUIViewController(_ uiViewController: UINavigationController, context: Context) {
+    func updateUIViewController(_ uiViewController: VxSupportContainerController, context: Context) {
         // Configuration is immutable after creation; no updates needed.
     }
 }

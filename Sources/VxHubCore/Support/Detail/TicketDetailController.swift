@@ -15,6 +15,9 @@ final public class TicketDetailController: VxNiblessViewController {
     private let newTicket: String?
     private var rootView: TicketDetailRootView!
     private var disposeBag = Set<AnyCancellable>()
+
+    /// See `VxSupportViewController.stylesNavigationBar`.
+    var stylesNavigationBar = true
     
     public init(viewModel: VxSupportViewModel, ticket: VxGetTicketsResponse? = nil, newTicket: String? = nil) {
         self.viewModel = viewModel
@@ -61,11 +64,14 @@ final public class TicketDetailController: VxNiblessViewController {
     
     private func setupNavigation() {
         title = VxLocalizables.Support.navigationTitle
-        navigationController?.navigationBar.tintColor = viewModel.configuration.navigationTintColor
-        navigationController?.navigationBar.titleTextAttributes = [
-            .foregroundColor: viewModel.configuration.navigationTintColor,
-            .font: UIFont.systemFont(ofSize: 16, weight: .bold)
-        ]
+        navigationItem.largeTitleDisplayMode = .never
+        if stylesNavigationBar {
+            navigationController?.navigationBar.tintColor = viewModel.configuration.navigationTintColor
+            navigationController?.navigationBar.titleTextAttributes = [
+                .foregroundColor: viewModel.configuration.navigationTintColor,
+                .font: UIFont.systemFont(ofSize: 16, weight: .bold)
+            ]
+        }
     }
 }
 #endif
