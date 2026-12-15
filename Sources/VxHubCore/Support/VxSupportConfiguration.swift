@@ -25,9 +25,9 @@ public struct VxSupportConfiguration: @unchecked Sendable {
     let detailUserTicketBackgroundColor: UIColor
     let detailUserTicketMessageColor: UIColor
     let detailUserTicketDateColor: UIColor
-    let detailSendButtonActiveImage: UIImage
+    let detailSendButtonActiveImage: UIImage?
     let detailPlaceholderColor: UIColor
-    let detailHelpImage: UIImage
+    let detailHelpImage: UIImage?
     let detailHelpColor: UIColor
     let ticketSheetBackgroundColor: UIColor
     let ticketSheetTextColor: UIColor
@@ -38,57 +38,70 @@ public struct VxSupportConfiguration: @unchecked Sendable {
     let headerLineViewColor: UIColor
     let bottomLineViewColor: UIColor
     let messageBarBackgroundColor: UIColor
-    
+    let accentColor: UIColor
+    let listingCardColor: UIColor
+
+    /// - Parameters:
+    ///   - font: The system font when left out.
+    ///   - accentColor: The user's messages, buttons and the unread dot, where no color of their own is
+    ///     given. Left out, it is the app's `AccentColor` asset, then the system blue.
+    ///   - listingCardColor: Behind each chat in the list.
     public init(
-        font: VxFont = .rounded,
-        backgroundColor: UIColor = .dynamicColor(light: .white, dark: .black),
+        font: VxFont? = nil,
+        backgroundColor: UIColor = .dynamicColor(light: UIColor.colorConverter("F2F2F7"), dark: .black),
         navigationTintColor: UIColor = .dynamicColor(light: .black, dark: .white),
-        listingActionColor: UIColor = .dynamicColor(light: .black, dark: .white),
-        listingActionTextColor: UIColor = .dynamicColor(light: .white, dark: .black),
+        listingActionColor: UIColor? = nil,
+        listingActionTextColor: UIColor? = nil,
         listingItemTitleColor: UIColor = .dynamicColor(light: .black, dark: .white),
-        listingDescriptionColor: UIColor = .dynamicColor(light: UIColor.colorConverter("636973"), dark: UIColor.colorConverter("808080")),
-        listingDateColor: UIColor = .dynamicColor(light: UIColor.colorConverter("9E9E9E"), dark: UIColor.colorConverter("808080")),
-        listingUnreadColor: UIColor = .dynamicColor(light: .black, dark: .white),
-        detailAdminTicketBorderColor: UIColor = .dynamicColor(light: UIColor.colorConverter("E9EBF0"), dark: UIColor.colorConverter("3C3C43")),
-        detailAdminTicketBackgroundColor: UIColor = .dynamicColor(light: .white, dark: .black),
+        listingDescriptionColor: UIColor = .dynamicColor(light: UIColor.colorConverter("636366"), dark: UIColor.colorConverter("98989F")),
+        listingDateColor: UIColor = .dynamicColor(light: UIColor.colorConverter("636366"), dark: UIColor.colorConverter("98989F")),
+        listingUnreadColor: UIColor? = nil,
+        detailAdminTicketBorderColor: UIColor = .clear,
+        detailAdminTicketBackgroundColor: UIColor = .dynamicColor(light: .white, dark: UIColor.colorConverter("1C1C1E")),
         detailAdminTicketMessageColor: UIColor = .dynamicColor(light: .black, dark: .white),
         detailAdminTicketDateColor: UIColor = .dynamicColor(light: UIColor.colorConverter("9E9E9E"), dark: UIColor.colorConverter("808080")),
-        detailUserTicketBackgroundColor: UIColor = .dynamicColor(light: UIColor.colorConverter("478AFF"), dark: .white),
-        detailUserTicketMessageColor: UIColor = .dynamicColor(light: .white, dark: .black),
+        detailUserTicketBackgroundColor: UIColor? = nil,
+        detailUserTicketMessageColor: UIColor? = nil,
         detailUserTicketDateColor: UIColor = .dynamicColor(light: UIColor.colorConverter("FFD8F0"), dark: UIColor.colorConverter("808080")),
         detailSendButtonActiveImage: UIImage? = nil,
-        detailPlaceholderColor: UIColor = .dynamicColor(light: UIColor.colorConverter("636973"), dark: UIColor.colorConverter("808080")),
+        detailPlaceholderColor: UIColor = .dynamicColor(light: UIColor.colorConverter("636366"), dark: UIColor.colorConverter("98989F")),
         detailHelpImage: UIImage? = nil,
-        detailHelpColor: UIColor = .dynamicColor(light: UIColor.colorConverter("636973"), dark: UIColor.colorConverter("808080")),
+        detailHelpColor: UIColor = .dynamicColor(light: UIColor.colorConverter("636366"), dark: UIColor.colorConverter("98989F")),
         ticketSheetBackgroundColor: UIColor = .dynamicColor(light: UIColor.colorConverter("E9EBF0"), dark: UIColor.colorConverter("111111")),
         ticketSheetTextColor: UIColor = .dynamicColor(light: .black, dark: .white),
         ticketSheetLineColor: UIColor = .dynamicColor(light: UIColor.colorConverter("E9EBF0"), dark: UIColor.colorConverter("1C1C1C")),
         ticketSheetShadowColor: UIColor = .dynamicColor(light: UIColor.colorConverter("636973"), dark: UIColor.colorConverter("838383")),
-        messageTextFieldBackgroundColor: UIColor = .dynamicColor(light: UIColor.colorConverter("E9EBF0"), dark: UIColor.colorConverter("0E0E0E")),
+        messageTextFieldBackgroundColor: UIColor = .dynamicColor(light: .white, dark: UIColor.colorConverter("1C1C1E")),
         messageTextFieldTextColor: UIColor = .dynamicColor(light: .black, dark: .white),
-        headerLineViewColor: UIColor = .dynamicColor(light: UIColor.colorConverter("E9EBF0"), dark: UIColor.colorConverter("1C1C1C")),
-        bottomLineViewColor: UIColor = .dynamicColor(light: UIColor.colorConverter("E9EBF0"), dark: UIColor.colorConverter("131313")),
-        messageBarBackgroundColor: UIColor = .dynamicColor(light: .white, dark: .black)
+        headerLineViewColor: UIColor = .clear,
+        bottomLineViewColor: UIColor = .clear,
+        messageBarBackgroundColor: UIColor = .dynamicColor(light: UIColor.colorConverter("F2F2F7"), dark: .black),
+        accentColor: UIColor? = nil,
+        listingCardColor: UIColor = .dynamicColor(light: .white, dark: UIColor.colorConverter("1C1C1E"))
     ) {
-        self.font = font
+        let accent = accentColor ?? UIColor(named: "AccentColor") ?? .systemBlue
+        self.accentColor = accent
+        self.listingCardColor = listingCardColor
+        // A name that no font has gives the system font in the wanted weight.
+        self.font = font ?? .custom("")
         self.backgroundColor = backgroundColor
         self.navigationTintColor = navigationTintColor
-        self.listingActionColor = listingActionColor
-        self.listingActionTextColor = listingActionTextColor
+        self.listingActionColor = listingActionColor ?? accent
+        self.listingActionTextColor = listingActionTextColor ?? accent.vxReadableText
         self.listingItemTitleColor = listingItemTitleColor
         self.listingDescriptionColor = listingDescriptionColor
         self.listingDateColor = listingDateColor
-        self.listingUnreadColor = listingUnreadColor
+        self.listingUnreadColor = listingUnreadColor ?? accent
         self.detailAdminTicketBorderColor = detailAdminTicketBorderColor
         self.detailAdminTicketBackgroundColor = detailAdminTicketBackgroundColor
         self.detailAdminTicketMessageColor = detailAdminTicketMessageColor
         self.detailAdminTicketDateColor = detailAdminTicketDateColor
-        self.detailUserTicketBackgroundColor = detailUserTicketBackgroundColor
-        self.detailUserTicketMessageColor = detailUserTicketMessageColor
+        self.detailUserTicketBackgroundColor = detailUserTicketBackgroundColor ?? accent
+        self.detailUserTicketMessageColor = detailUserTicketMessageColor ?? accent.vxReadableText
         self.detailUserTicketDateColor = detailUserTicketDateColor
-        self.detailSendButtonActiveImage = detailSendButtonActiveImage ?? (UIImage.dynamicImage(light: UIImage(named: "light_send_message_button_icon", in: .module, compatibleWith: nil), dark: UIImage(named: "send_message_button_icon", in: .module, compatibleWith: nil)) ?? UIImage())
+        self.detailSendButtonActiveImage = detailSendButtonActiveImage
         self.detailPlaceholderColor = detailPlaceholderColor
-        self.detailHelpImage = detailHelpImage ?? (UIImage(named: "empty_messages_help_icon", in: .module, compatibleWith: nil) ?? UIImage())
+        self.detailHelpImage = detailHelpImage
         self.detailHelpColor = detailHelpColor
         self.ticketSheetBackgroundColor = ticketSheetBackgroundColor
         self.ticketSheetTextColor = ticketSheetTextColor
@@ -99,6 +112,31 @@ public struct VxSupportConfiguration: @unchecked Sendable {
         self.headerLineViewColor = headerLineViewColor
         self.bottomLineViewColor = bottomLineViewColor
         self.messageBarBackgroundColor = messageBarBackgroundColor
+    }
+}
+
+extension UIColor {
+    /// White or black, whichever can be read on this color.
+    var vxReadableText: UIColor {
+        UIColor { traits in
+            var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
+            self.resolvedColor(with: traits).getRed(&red, green: &green, blue: &blue, alpha: nil)
+            func linear(_ value: CGFloat) -> CGFloat {
+                value <= 0.03928 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+            }
+            let luminance = 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+            // White down to a contrast of about 2.6, as on the system's own colored buttons.
+            return luminance > 0.35 ? .black : .white
+        }
+    }
+}
+
+extension UIImage {
+    /// The icon the app has on the home screen.
+    static var vxAppIcon: UIImage? {
+        let icons = Bundle.main.infoDictionary?["CFBundleIcons"] as? [String: Any]
+        let primary = icons?["CFBundlePrimaryIcon"] as? [String: Any]
+        return (primary?["CFBundleIconFiles"] as? [String])?.last.flatMap { UIImage(named: $0) }
     }
 }
 #endif

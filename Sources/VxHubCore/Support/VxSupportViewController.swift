@@ -53,7 +53,7 @@ final public class VxSupportViewController: VxNiblessViewController {
         }
         
         let newTicketButton = UIBarButtonItem(
-            image: UIImage(named: "new_chat_icon", in: .module, compatibleWith: nil),
+            image: UIImage(systemName: "square.and.pencil"),
             style: .plain,
             target: self,
             action: #selector(newTicketButtonTapped)

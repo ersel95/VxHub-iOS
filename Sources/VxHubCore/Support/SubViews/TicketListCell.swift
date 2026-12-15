@@ -18,7 +18,7 @@ final class TicketListCell: UITableViewCell {
         stack.distribution = .fill
         stack.alignment = .top
         stack.translatesAutoresizingMaskIntoConstraints = false
-        stack.layoutMargins = UIEdgeInsets(top: 16, left: 0, bottom: 16, right: 0)
+        stack.layoutMargins = UIEdgeInsets(top: 14, left: 16, bottom: 14, right: 16)
         stack.isLayoutMarginsRelativeArrangement = true
         return stack
     }()
@@ -32,9 +32,10 @@ final class TicketListCell: UITableViewCell {
         return stack
     }()
     
-    private lazy var separatorView: UIView = {
+    private lazy var cardView: UIView = {
         let view = UIView()
-        view.backgroundColor = .white.withAlphaComponent(0.1)
+        view.layer.cornerRadius = 16
+        view.layer.cornerCurve = .continuous
         view.translatesAutoresizingMaskIntoConstraints = false
         return view
     }()
@@ -46,6 +47,13 @@ final class TicketListCell: UITableViewCell {
         return view
     }()
     
+    /// As high as the title's first line, with the dot in its middle.
+    private lazy var unreadContainerView: UIView = {
+        let view = UIView()
+        view.translatesAutoresizingMaskIntoConstraints = false
+        return view
+    }()
+
     private lazy var contentStackView: UIStackView = {
         let stack = UIStackView()
         stack.axis = .vertical
@@ -65,7 +73,7 @@ final class TicketListCell: UITableViewCell {
     
     private lazy var descriptionLabel: VxLabel = {
         let label = VxLabel()
-        label.numberOfLines = 1
+        label.numberOfLines = 2
         label.lineBreakMode = .byTruncatingTail
         label.translatesAutoresizingMaskIntoConstraints = false
         return label
@@ -87,10 +95,11 @@ final class TicketListCell: UITableViewCell {
     }
     
     private func setupUI() {
-        contentView.addSubview(mainStackView)
-        contentView.addSubview(separatorView)
+        contentView.addSubview(cardView)
+        cardView.addSubview(mainStackView)
         
-        leftContentStack.addArrangedSubview(unreadIndicatorView)
+        unreadContainerView.addSubview(unreadIndicatorView)
+        leftContentStack.addArrangedSubview(unreadContainerView)
         leftContentStack.addArrangedSubview(contentStackView)
         
         contentStackView.addArrangedSubview(titleLabel)
@@ -102,20 +111,22 @@ final class TicketListCell: UITableViewCell {
         dateLabel.setContentHuggingPriority(.required, for: .horizontal)
         
         NSLayoutConstraint.activate([
-            mainStackView.topAnchor.constraint(equalTo: contentView.topAnchor),
-            mainStackView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-            mainStackView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-            mainStackView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+            cardView.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 4),
+            cardView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            cardView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            cardView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -4),
+
+            mainStackView.topAnchor.constraint(equalTo: cardView.topAnchor),
+            mainStackView.leadingAnchor.constraint(equalTo: cardView.leadingAnchor),
+            mainStackView.trailingAnchor.constraint(equalTo: cardView.trailingAnchor),
+            mainStackView.bottomAnchor.constraint(equalTo: cardView.bottomAnchor),
             
             unreadIndicatorView.widthAnchor.constraint(equalToConstant: 8),
             unreadIndicatorView.heightAnchor.constraint(equalToConstant: 8),
-            unreadIndicatorView.topAnchor.constraint(equalTo: titleLabel.topAnchor, constant: 8),
-            unreadIndicatorView.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
-
-            separatorView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-            separatorView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-            separatorView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
-            separatorView.heightAnchor.constraint(equalToConstant: 1),
+            unreadIndicatorView.centerXAnchor.constraint(equalTo: unreadContainerView.centerXAnchor),
+            unreadIndicatorView.centerYAnchor.constraint(equalTo: unreadContainerView.centerYAnchor),
+            unreadContainerView.widthAnchor.constraint(equalToConstant: 8),
+            unreadContainerView.heightAnchor.constraint(equalToConstant: 20),
             dateLabel.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor)
         ])
     }
@@ -129,18 +140,19 @@ final class TicketListCell: UITableViewCell {
     func configure(with ticket: VxGetTicketsResponse, configuration: VxSupportConfiguration) {
         titleLabel.text = ticket.title.flatMap { $0.isEmpty ? nil : $0 } ?? ticket.category.localize()
         titleLabel.textColor = configuration.listingItemTitleColor
-        titleLabel.setFont(configuration.font, size: 14, weight: .semibold)
+        titleLabel.setFont(configuration.font, size: 16, weight: .semibold)
         
         descriptionLabel.text = ticket.lastMessage
         descriptionLabel.textColor = configuration.listingDescriptionColor
-        descriptionLabel.setFont(configuration.font, size: 12, weight: .regular)
+        descriptionLabel.setFont(configuration.font, size: 14, weight: .regular)
 
         dateLabel.text = ticket.lastMessageCreatedAt?.vxISODate.map(Self.dateText)
         dateLabel.textColor = configuration.listingDateColor
-        dateLabel.setFont(configuration.font, size: 10, weight: .medium)
+        dateLabel.setFont(configuration.font, size: 12, weight: .regular)
         
+        cardView.backgroundColor = configuration.listingCardColor
         unreadIndicatorView.backgroundColor = configuration.listingUnreadColor
-        unreadIndicatorView.isHidden = ticket.isSeen ?? false
+        unreadContainerView.isHidden = ticket.isSeen ?? false
     }
 }
 #endif

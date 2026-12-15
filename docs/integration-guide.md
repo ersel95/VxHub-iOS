@@ -453,6 +453,10 @@ let (success, error) = try await VxHub.shared.deleteAccount()
 // Default theme
 VxHub.shared.showContactUs(from: navigationController!)
 
+// Custom accent: the user's messages, buttons and the unread dot. Without it, the app's
+// AccentColor asset is used.
+let branded = VxSupportConfiguration(accentColor: .systemIndigo)
+
 // Custom theme
 let config = VxSupportConfiguration(
     font: .custom("Manrope"),

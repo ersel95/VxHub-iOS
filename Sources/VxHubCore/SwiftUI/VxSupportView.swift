@@ -48,7 +48,7 @@ public struct VxSupportView: View {
                     Button {
                         actions.container?.startNewChat()
                     } label: {
-                        Image("new_chat_icon", bundle: .module).renderingMode(.template)
+                        Image(systemName: "square.and.pencil")
                     }
                     .accessibilityLabel(VxLocalizables.Support.newChatButtonText)
                 }

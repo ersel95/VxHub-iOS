@@ -61,7 +61,8 @@ final public class VxSupportRootView: VxNiblessView {
     
     private lazy var emptyChatImageView: UIImageView = {
         let imageView = UIImageView()
-        imageView.image = UIImage(named: "empty_message_write_icon", in: .module, compatibleWith: nil)
+        imageView.image = UIImage(systemName: "bubble.left.and.bubble.right.fill")
+        imageView.tintColor = viewModel.configuration.accentColor
         imageView.contentMode = .scaleAspectFit
         imageView.translatesAutoresizingMaskIntoConstraints = false
         return imageView
@@ -72,7 +73,7 @@ final public class VxSupportRootView: VxNiblessView {
         label.text = VxLocalizables.Support.emptyTicketTitleLabel
         label.numberOfLines = 0
         label.textAlignment = .center
-        label.setFont(viewModel.configuration.font, size: 14, weight: .medium)
+        label.setFont(viewModel.configuration.font, size: 16, weight: .medium)
         label.textColor = viewModel.configuration.listingDescriptionColor
         label.translatesAutoresizingMaskIntoConstraints = false
         return label
@@ -87,11 +88,11 @@ final public class VxSupportRootView: VxNiblessView {
     
     private lazy var newChatButton: VxButton = {
         let button = VxButton(font: viewModel.configuration.font,
-                             fontSize: 14,
-                             weight: .bold)
+                             fontSize: 17,
+                             weight: .semibold)
         button.configure(backgroundColor: viewModel.configuration.listingActionColor,
                         foregroundColor: viewModel.configuration.listingActionTextColor,
-                        cornerRadius: 8)
+                        cornerRadius: 14)
         button.setTitle(VxLocalizables.Support.newChatButtonText, for: .normal)
         button.translatesAutoresizingMaskIntoConstraints = false
         button.addTarget(self, action: #selector(newTicketButtonTapped), for: .touchUpInside)
@@ -121,7 +122,7 @@ final public class VxSupportRootView: VxNiblessView {
         tableView.dataSource = self
         tableView.register(TicketListCell.self, forCellReuseIdentifier: TicketListCell.identifier)
         tableView.translatesAutoresizingMaskIntoConstraints = false
-        tableView.contentInset = .zero
+        tableView.contentInset = UIEdgeInsets(top: 12, left: 0, bottom: 12, right: 0)
         tableView.showsVerticalScrollIndicator = false
         tableView.rowHeight = UITableView.automaticDimension
         tableView.estimatedRowHeight = 80
@@ -186,8 +187,8 @@ final public class VxSupportRootView: VxNiblessView {
             headerLineView.heightAnchor.constraint(equalToConstant: 1),
             
             containerStackView.topAnchor.constraint(equalTo: headerLineView.bottomAnchor),
-            containerStackView.leadingAnchor.constraint(equalTo: containerView.leadingAnchor, constant: 24),
-            containerStackView.trailingAnchor.constraint(equalTo: containerView.trailingAnchor, constant: -24),
+            containerStackView.leadingAnchor.constraint(equalTo: containerView.leadingAnchor, constant: 16),
+            containerStackView.trailingAnchor.constraint(equalTo: containerView.trailingAnchor, constant: -16),
             containerStackView.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor),
             
             emptyTicketContainerStackView.topAnchor.constraint(equalTo: containerStackView.topAnchor),
@@ -205,12 +206,12 @@ final public class VxSupportRootView: VxNiblessView {
             newChatButton.leadingAnchor.constraint(equalTo: emptyTicketContainerStackView.leadingAnchor),
             newChatButton.trailingAnchor.constraint(equalTo: emptyTicketContainerStackView.trailingAnchor),
             newChatButton.bottomAnchor.constraint(equalTo: emptyTicketContainerStackView.bottomAnchor, constant: -11),
-            newChatButton.heightAnchor.constraint(equalToConstant: 48),
+            newChatButton.heightAnchor.constraint(equalToConstant: 50),
             
             loadingIndicator.centerXAnchor.constraint(equalTo: containerView.centerXAnchor),
             loadingIndicator.centerYAnchor.constraint(equalTo: containerView.centerYAnchor),
             
-            ticketsTableView.topAnchor.constraint(equalTo: containerStackView.topAnchor, constant: 32),
+            ticketsTableView.topAnchor.constraint(equalTo: containerStackView.topAnchor),
             ticketsTableView.leadingAnchor.constraint(equalTo: containerStackView.leadingAnchor),
             ticketsTableView.trailingAnchor.constraint(equalTo: containerStackView.trailingAnchor),
             ticketsTableView.bottomAnchor.constraint(equalTo: containerStackView.bottomAnchor)

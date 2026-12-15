@@ -12,6 +12,8 @@ struct VxSupportChatView: View {
     @FocusState private var isWriting: Bool
 
     private static let bottom = "bottom"
+    /// On a wide screen the chat stays a column.
+    private static let maxWidth: CGFloat = 720
 
     var body: some View {
         VStack(spacing: 0) {
@@ -63,6 +65,7 @@ struct VxSupportChatView: View {
                             MessageRow(
                                 item: item,
                                 senderName: senderName(at: index),
+                                endsRun: endsRun(at: index),
                                 configuration: configuration,
                                 retry: { model.retry(item) }
                             )
@@ -72,7 +75,8 @@ struct VxSupportChatView: View {
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
-                    .frame(minHeight: geometry.size.height)
+                    .frame(maxWidth: Self.maxWidth, minHeight: geometry.size.height)
+                    .frame(maxWidth: .infinity)
                     .background(alignment: .bottom) {
                         GeometryReader { content in
                             Color.clear.preference(
@@ -111,15 +115,32 @@ struct VxSupportChatView: View {
 
     private var welcome: some View {
         VStack(spacing: 12) {
-            Image(uiImage: configuration.detailHelpImage).accessibilityHidden(true)
+            welcomeImage.accessibilityHidden(true)
             Text(VxLocalizables.Support.helpTitleLabel)
-                .supportFont(configuration, 16, .semibold)
+                .supportFont(configuration, 17, .semibold)
                 .multilineTextAlignment(.center)
                 .foregroundColor(Color(configuration.detailHelpColor))
                 .accessibilityAddTraits(.isHeader)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 32)
+    }
+
+    @ViewBuilder private var welcomeImage: some View {
+        if let image = configuration.detailHelpImage {
+            Image(uiImage: image)
+        } else if let icon = UIImage.vxAppIcon {
+            Image(uiImage: icon)
+                .resizable()
+                .frame(width: 64, height: 64)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        } else {
+            Image(systemName: "bubble.left.and.bubble.right.fill")
+                .font(.system(size: 26))
+                .foregroundColor(Color(configuration.accentColor))
+                .frame(width: 64, height: 64)
+                .background(Color(configuration.accentColor).opacity(0.15), in: Circle())
+        }
     }
 
     /// What can be sent with one tap: sentences to start with, or answers to the last message.
@@ -145,9 +166,16 @@ struct VxSupportChatView: View {
         return index > 0 && name(model.items[index - 1].sender) == current ? nil : current
     }
 
+    /// The last of several messages one sender wrote within a few minutes: it carries their time.
+    private func endsRun(at index: Int) -> Bool {
+        guard index + 1 < model.items.count else { return true }
+        let item = model.items[index], next = model.items[index + 1]
+        return next.sender != item.sender || next.date.timeIntervalSince(item.date) > 300
+    }
+
     private var inputBar: some View {
         let isEmpty = model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        return HStack(alignment: .bottom, spacing: 12) {
+        return HStack(alignment: .bottom, spacing: 4) {
             TextField(
                 VxLocalizables.Support.textFieldPlaceholder,
                 text: $model.draft,
@@ -156,21 +184,18 @@ struct VxSupportChatView: View {
             )
             .lineLimit(1...5)
             .focused($isWriting)
-            .supportFont(configuration, 15)
+            .supportFont(configuration, 16)
             .foregroundColor(Color(configuration.messageTextFieldTextColor))
-            .tint(Color(configuration.messageTextFieldTextColor))
+            .tint(Color(configuration.accentColor))
             .padding(.horizontal, 16)
             .padding(.vertical, 11)
-            .background(Color(configuration.messageTextFieldBackgroundColor), in: RoundedRectangle(cornerRadius: 21))
+            .background(Color(configuration.messageTextFieldBackgroundColor), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             .onChange(of: model.draft) { text in
                 if text.count > VxSupportChatModel.maxLength { model.draft = String(text.prefix(VxSupportChatModel.maxLength)) }
             }
 
             Button(action: model.sendDraft) {
-                Image(uiImage: configuration.detailSendButtonActiveImage)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 32, height: 32)
+                sendImage
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
@@ -180,9 +205,23 @@ struct VxSupportChatView: View {
         }
         .padding(.leading, 16)
         .padding(.trailing, 8)
-        .padding(.vertical, 10)
+        .padding(.vertical, 8)
+        .frame(maxWidth: Self.maxWidth)
+        .frame(maxWidth: .infinity)
         .background(Color(configuration.messageBarBackgroundColor).ignoresSafeArea(edges: .bottom))
         .overlay(alignment: .top) { Color(configuration.bottomLineViewColor).frame(height: 1) }
+    }
+
+    @ViewBuilder private var sendImage: some View {
+        if let image = configuration.detailSendButtonActiveImage {
+            Image(uiImage: image).resizable().scaledToFit().frame(width: 32, height: 32)
+        } else {
+            Image(systemName: "arrow.up")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundColor(Color(configuration.accentColor.vxReadableText))
+                .frame(width: 34, height: 34)
+                .background(Color(configuration.accentColor), in: Circle())
+        }
     }
 }
 
@@ -196,6 +235,7 @@ private struct BottomDistance: PreferenceKey {
 private struct MessageRow: View {
     let item: VxSupportChatModel.Item
     let senderName: String?
+    let endsRun: Bool
     let configuration: VxSupportConfiguration
     let retry: () -> Void
 
@@ -209,6 +249,7 @@ private struct MessageRow: View {
                     Text(senderName)
                         .supportFont(configuration, 12, .semibold)
                         .foregroundColor(Color(configuration.listingDescriptionColor))
+                        .padding(.leading, 14)
                         .padding(.top, 8)
                 }
                 bubble
@@ -216,20 +257,21 @@ private struct MessageRow: View {
             }
             if !isOwn { Spacer(minLength: 48) }
         }
-        .padding(.vertical, 4)
+        .padding(.top, 2)
+        .padding(.bottom, endsRun ? 8 : 0)
         .accessibilityElement(children: .combine)
         .accessibilityAction { if item.delivery == .failed { retry() } }
     }
 
     private var bubble: some View {
         Text(item.text)
-            .supportFont(configuration, 15, .medium)
+            .supportFont(configuration, 16)
             .textSelection(.enabled)
             .foregroundColor(Color(isOwn ? configuration.detailUserTicketMessageColor : configuration.detailAdminTicketMessageColor))
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
             .background {
-                let shape = BubbleShape(isOwn: isOwn)
+                let shape = Bubble.shape
                 ZStack {
                     if isOwn {
                         shape.fill(Color(configuration.detailUserTicketBackgroundColor))
@@ -238,7 +280,6 @@ private struct MessageRow: View {
                         shape.stroke(Color(configuration.detailAdminTicketBorderColor), lineWidth: 1)
                     }
                 }
-                .flipsForRightToLeftLayoutDirection(true)
             }
             .opacity(item.delivery == .sent ? 1 : 0.6)
     }
@@ -251,24 +292,17 @@ private struct MessageRow: View {
                     .foregroundColor(.red)
                     .padding(.vertical, 6)
             }
-        } else {
+        } else if endsRun {
             Text(item.date, style: .time)
                 .supportFont(configuration, 11)
                 .foregroundColor(Color(configuration.listingDateColor))
+                .padding(.horizontal, 14)
         }
     }
 }
 
-/// A rounded bubble with one square corner on its sender's side.
-private struct BubbleShape: Shape {
-    let isOwn: Bool
-
-    func path(in rect: CGRect) -> Path {
-        let corners: UIRectCorner = isOwn
-            ? [.topLeft, .topRight, .bottomLeft]
-            : [.topRight, .bottomLeft, .bottomRight]
-        return Path(UIBezierPath(roundedRect: rect, byRoundingCorners: corners, cornerRadii: CGSize(width: 16, height: 16)).cgPath)
-    }
+private enum Bubble {
+    static let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
 }
 
 private struct TypingRow: View {
@@ -294,10 +328,9 @@ private struct TypingRow: View {
             .padding(.vertical, 16)
             .background {
                 ZStack {
-                    BubbleShape(isOwn: false).fill(Color(configuration.detailAdminTicketBackgroundColor))
-                    BubbleShape(isOwn: false).stroke(Color(configuration.detailAdminTicketBorderColor), lineWidth: 1)
+                    Bubble.shape.fill(Color(configuration.detailAdminTicketBackgroundColor))
+                    Bubble.shape.stroke(Color(configuration.detailAdminTicketBorderColor), lineWidth: 1)
                 }
-                .flipsForRightToLeftLayoutDirection(true)
             }
             Spacer(minLength: 0)
         }
@@ -327,16 +360,9 @@ private struct SentenceList: View {
                             .supportFont(configuration, 15, .medium)
                             .multilineTextAlignment(.leading)
                             .foregroundColor(Color(configuration.listingItemTitleColor))
-                            .padding(.horizontal, 16)
+                            .padding(.horizontal, 14)
                             .padding(.vertical, 12)
-                            .background {
-                                let color = Color(configuration.detailUserTicketBackgroundColor)
-                                ZStack {
-                                    BubbleShape(isOwn: true).fill(color.opacity(0.12))
-                                    BubbleShape(isOwn: true).stroke(color.opacity(0.6), lineWidth: 1)
-                                }
-                                .flipsForRightToLeftLayoutDirection(true)
-                            }
+                            .background(Color(configuration.accentColor).opacity(0.18), in: Bubble.shape)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -358,10 +384,10 @@ private struct NotificationBanner: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: banner.state == .denied ? "bell.slash" : "bell")
-                .foregroundColor(Color(configuration.listingItemTitleColor))
-                .padding(.top, 2)
+                .foregroundColor(Color(configuration.accentColor))
+                .padding(.top, 10)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(banner.state == .denied ? VxLocalizables.Support.bannerDenied : VxLocalizables.Support.bannerAsk)
                     .supportFont(configuration, 14, .medium)
                     .foregroundColor(Color(configuration.listingItemTitleColor))
@@ -370,16 +396,16 @@ private struct NotificationBanner: View {
                 } label: {
                     Text(banner.state == .denied ? VxLocalizables.Support.bannerDeniedAction : VxLocalizables.Support.bannerAskAction)
                         .supportFont(configuration, 14, .bold)
-                        .underline()
                         .multilineTextAlignment(.leading)
-                        .foregroundColor(Color(configuration.listingItemTitleColor))
+                        .foregroundColor(Color(configuration.accentColor))
                         .padding(.vertical, 6)
                 }
             }
+            .padding(.top, 8)
             Spacer(minLength: 0)
             Button(action: banner.dismiss) {
                 Image(systemName: "xmark")
-                    .font(.system(size: 17))
+                    .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(Color(configuration.listingDescriptionColor))
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
@@ -388,8 +414,10 @@ private struct NotificationBanner: View {
         }
         .padding(.leading, 16)
         .padding(.trailing, 4)
+        .padding(.vertical, 4)
+        .background(Color(configuration.listingCardColor), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.horizontal, 16)
         .padding(.vertical, 8)
-        .background(Color(configuration.messageTextFieldBackgroundColor))
     }
 }
 
@@ -416,7 +444,7 @@ private struct ConsentView: View {
             VStack(spacing: 16) {
                 Image(systemName: "sparkles")
                     .font(.largeTitle)
-                    .foregroundColor(Color(configuration.listingItemTitleColor))
+                    .foregroundColor(Color(configuration.accentColor))
                     .accessibilityHidden(true)
                 Text(VxLocalizables.Support.consentTitle)
                     .supportFont(configuration, 20, .bold)
@@ -439,7 +467,7 @@ private struct ConsentView: View {
                         .supportFont(configuration, 16, .bold)
                         .foregroundColor(Color(configuration.listingActionTextColor))
                         .frame(maxWidth: .infinity, minHeight: 50)
-                        .background(Color(configuration.listingActionColor), in: RoundedRectangle(cornerRadius: 12))
+                        .background(Color(configuration.listingActionColor), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 // As easy to choose as the other one.
                 Button { answer(.declined) } label: {
@@ -447,7 +475,7 @@ private struct ConsentView: View {
                         .supportFont(configuration, 16, .bold)
                         .foregroundColor(Color(configuration.listingItemTitleColor))
                         .frame(maxWidth: .infinity, minHeight: 50)
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(configuration.listingActionColor), lineWidth: 1))
+                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color(configuration.listingActionColor), lineWidth: 1))
                 }
             }
             .padding(.horizontal, 24)

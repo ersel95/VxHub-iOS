@@ -284,25 +284,25 @@ public enum VxPaywallPresentationStyle: Int {
 ```swift
 public struct VxSupportConfiguration: @unchecked Sendable {
     public init(
-        font: VxFont = .rounded,
-        backgroundColor: UIColor = .dynamicColor(light: .white, dark: .black),
+        font: VxFont? = nil,                              // the system font
+        backgroundColor: UIColor = ...,
         navigationTintColor: UIColor = ...,
-        listingActionColor: UIColor = ...,
-        listingActionTextColor: UIColor = ...,
+        listingActionColor: UIColor? = nil,               // accentColor
+        listingActionTextColor: UIColor? = nil,           // black or white, readable on the accent
         listingItemTitleColor: UIColor = ...,
         listingDescriptionColor: UIColor = ...,
         listingDateColor: UIColor = ...,
-        listingUnreadColor: UIColor = ...,
+        listingUnreadColor: UIColor? = nil,               // accentColor
         detailAdminTicketBorderColor: UIColor = ...,
         detailAdminTicketBackgroundColor: UIColor = ...,
         detailAdminTicketMessageColor: UIColor = ...,
         detailAdminTicketDateColor: UIColor = ...,
-        detailUserTicketBackgroundColor: UIColor = ...,
-        detailUserTicketMessageColor: UIColor = ...,
+        detailUserTicketBackgroundColor: UIColor? = nil,  // accentColor
+        detailUserTicketMessageColor: UIColor? = nil,     // black or white, readable on the accent
         detailUserTicketDateColor: UIColor = ...,
         detailSendButtonActiveImage: UIImage? = nil,
         detailPlaceholderColor: UIColor = ...,
-        detailHelpImage: UIImage? = nil,
+        detailHelpImage: UIImage? = nil,                  // the app's icon
         detailHelpColor: UIColor = ...,
         ticketSheetBackgroundColor: UIColor = ...,
         ticketSheetTextColor: UIColor = ...,
@@ -312,7 +312,9 @@ public struct VxSupportConfiguration: @unchecked Sendable {
         messageTextFieldTextColor: UIColor = ...,
         headerLineViewColor: UIColor = ...,
         bottomLineViewColor: UIColor = ...,
-        messageBarBackgroundColor: UIColor = ...
+        messageBarBackgroundColor: UIColor = ...,
+        accentColor: UIColor? = nil,                      // the app's AccentColor asset, then system blue
+        listingCardColor: UIColor = ...                   // behind each chat in the list
     )
     // All parameters have sensible light/dark mode defaults.
     // Pass VxSupportConfiguration() for default theme.
