@@ -200,42 +200,52 @@ public extension VxHub {
     // MARK: - Social sign-in
 
     /**
-     Routes a verified provider token to whichever backend flow applies.
+     Signs in with a verified provider token, through whichever backend flow
+     applies (see `VxSocialSignInFlow`).
 
-     When the panel has account auth on for this provider, the token goes to the
-     account endpoint and comes back as a signed-in session. When it does not,
-     the call falls through to the device endpoint exactly as before — which is
-     what keeps apps whose projects have not enabled accounts working unchanged.
-
-     Returns true when an account session was established.
+     Returns only when the sign-in is complete: with accounts on, `currentUser`
+     is already set. A refusal by the account API is thrown, not hidden.
      */
     internal func completeSocialSignIn(
-        provider: String,
+        provider: VxSignInMethods,
         token: String,
-        accountId: String?,
+        accountId: String,
         name: String?,
         email: String?
-    ) async -> Bool {
-        let config = VxAuthStateStore.shared.config
-        let enabledForProvider = provider == "google" ? config?.googleEnabled : config?.appleEnabled
-        guard config?.authEnabled == true, enabledForProvider == true else { return false }
-
-        do {
-            let response = try await VxAuthNetworkManager().socialLogin(
-                provider: provider,
-                token: token,
-                accountId: accountId,
-                name: name,
-                email: email
-            )
-            _ = await adopt(response)
-            return true
-        } catch {
-            // An account-layer problem must not break a sign-in that worked
-            // before accounts existed; the device flow still runs.
-            VxLogger.shared.warning("Account social sign-in failed, falling back to the device flow: \(error)")
-            return false
-        }
+    ) async throws -> Bool {
+        let flow = VxSocialSignInFlow(
+            loadConfig: {
+                let config = try await VxAuthNetworkManager().config()
+                VxAuthStateStore.shared.config = config
+                return config
+            },
+            accountSignIn: {
+                let response = try await VxAuthNetworkManager().socialLogin(
+                    provider: provider.rawValue,
+                    token: token,
+                    accountId: accountId,
+                    name: name,
+                    email: email
+                )
+                _ = await VxHub.shared.adopt(response)
+            },
+            refreshDevice: {
+                await withCheckedContinuation { continuation in
+                    VxHub.shared.start { _ in continuation.resume() }
+                }
+            },
+            deviceSignIn: {
+                let response = try await VxNetworkManager().signInRequest(
+                    provider: provider.rawValue,
+                    token: token,
+                    accountId: accountId,
+                    name: name,
+                    email: email
+                )
+                return response.social?.status == true
+            }
+        )
+        return try await flow.run(provider: provider, cachedConfig: VxAuthStateStore.shared.config)
     }
 
     // MARK: - Internals
