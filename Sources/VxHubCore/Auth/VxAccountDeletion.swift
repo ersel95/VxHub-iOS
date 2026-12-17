@@ -15,10 +15,11 @@ internal struct VxAccountDeletion: Sendable {
     var appleCode: @Sendable () async throws -> String?
     var delete: @Sendable (_ appleCode: String?) async throws -> Void
 
+    /// `providers` asks the server how the account signs in; when it cannot, nothing is deleted.
     /// Throws Apple's cancel error when the sheet is closed; the account then stays.
-    func run(providers: [String]) async throws {
+    func run(providers: @Sendable () async throws -> [String]) async throws {
         var code: String?
-        if providers.contains("apple") {
+        if try await providers().contains("apple") {
             do {
                 code = try await appleCode()
             } catch let error as NSError where error.domain == ASAuthorizationErrorDomain

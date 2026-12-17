@@ -153,6 +153,15 @@ extension VxHubApi: EndPointType {
         }
     }
     
+    /// How often a call without an answer is sent again.
+    var maxRetries: Int {
+        switch self {
+        // A second try would meet a deleted account and report a failure that did not happen.
+        case .authDeleteAccount: return 0
+        default: return 2
+        }
+    }
+
     var httpMethod: HTTPMethod {
         switch self {
         case .deviceRegister, .validatePurchase, .socialLogin, .usePromoCode, .sendConversationInfo, .startSupportChat, .createNewMessage, .approveQrLogin, .claimRetentionCoin, .afterPurchaseCheck, .restoreVerification, .sessionEvents, .sessionStart, .sessionEnd, .spendCoins:
