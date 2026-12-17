@@ -79,8 +79,8 @@ internal final class VxAuthNetworkManager: @unchecked Sendable {
         try await send(.authUpdateProfile(name: name, profilePicture: profilePicture), as: VxUserResponse.self, authenticated: true).user
     }
 
-    func deleteAccount() async throws {
-        _ = try await send(.authDeleteAccount, as: VxSuccessResponse.self, authenticated: true)
+    func deleteAccount(appleCode: String?) async throws {
+        _ = try await send(.authDeleteAccount(appleCode: appleCode), as: VxSuccessResponse.self, authenticated: true)
     }
 
     // MARK: - Transport
