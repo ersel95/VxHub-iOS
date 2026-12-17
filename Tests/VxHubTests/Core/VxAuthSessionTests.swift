@@ -25,6 +25,32 @@ final class VxAuthSessionTests: XCTestCase {
         XCTAssertTrue(expired.needsRefresh)
     }
 
+    // MARK: - Failed refresh
+
+    func testOnlyARefusedRefreshEndsTheSession() {
+        XCTAssertTrue(VxAuthSession.endsSession(VxHubError.authFailed(code: "INVALID_REFRESH_TOKEN", statusCode: 401)))
+        XCTAssertTrue(VxAuthSession.endsSession(VxHubError.requestFailed(statusCode: 401)))
+        // Opening the app without a connection must not sign anybody out.
+        XCTAssertFalse(VxAuthSession.endsSession(VxHubError.networkUnavailable))
+        XCTAssertFalse(VxAuthSession.endsSession(VxHubError.authFailed(code: "REQUEST_FAILED", statusCode: 503)))
+        XCTAssertFalse(VxAuthSession.endsSession(VxHubError.authFailed(code: "RATE_LIMIT", statusCode: 429)))
+        XCTAssertFalse(VxAuthSession.endsSession(URLError(.notConnectedToInternet)))
+    }
+
+    func testAppGetsNoTokenWhenNobodyIsSignedIn() async {
+        await VxAuthSession.shared.clear()
+        let token = await VxHub.shared.validAccessToken()
+        XCTAssertNil(token)
+    }
+
+    func testAppGetsTheTokenOfASignedInUser() async {
+        let session = VxUserSession(accessToken: "access-123", refreshToken: "r", expiresIn: 900)
+        await VxAuthSession.shared.store(session: session, user: nil)
+        let token = await VxHub.shared.validAccessToken()
+        await VxAuthSession.shared.clear()
+        XCTAssertEqual(token, "access-123")
+    }
+
     // MARK: - Storage
 
     func testSessionSurvivesARoundTripThroughStorage() throws {

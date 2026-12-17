@@ -91,7 +91,21 @@ internal actor VxAuthSession {
     func ensureFreshToken() async throws {
         guard let session else { throw VxHubError.notSignedIn }
         guard session.needsRefresh else { return }
-        guard await refreshNow() else { throw VxHubError.sessionExpired }
+        guard await refreshNow() else { throw refreshFailure }
+    }
+
+    /// What a failed refresh means for the caller: the session is over only if it was dropped.
+    var refreshFailure: VxHubError { session == nil ? .sessionExpired : .networkUnavailable }
+
+    /// Whether the server refused the refresh token. No connection or a server
+    /// fault says nothing about the session, so it must survive those.
+    static func endsSession(_ error: Error) -> Bool {
+        switch error as? VxHubError {
+        case .authFailed(_, let status)?, .requestFailed(let status)?:
+            return [400, 401, 403].contains(status)
+        default:
+            return false
+        }
     }
 
     /// Refreshes once even when called concurrently; every caller awaits the same attempt.
@@ -120,6 +134,10 @@ internal actor VxAuthSession {
                 )
                 return true
             } catch {
+                guard Self.endsSession(error) else {
+                    VxLogger.shared.warning("Session refresh could not be made, keeping the session: \(error)")
+                    return false
+                }
                 // The refresh token is spent or revoked: the session is over, and
                 // holding on to it would only produce more failures.
                 VxLogger.shared.warning("Session refresh failed, signing out: \(error)")
