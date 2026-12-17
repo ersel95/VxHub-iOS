@@ -48,7 +48,7 @@ internal enum VxHubApi: @unchecked Sendable {
     case authChangePassword(current: String, new: String)
     case authMe
     case authUpdateProfile(name: String?, profilePicture: String?)
-    case authDeleteAccount
+    case authDeleteAccount(appleCode: String?)
 }
 
 extension VxHubApi: EndPointType {
@@ -316,8 +316,13 @@ extension VxHubApi: EndPointType {
             return .requestParametersAndHeaders(bodyParameters: body, bodyEncoding: .jsonEncoding, urlParameters: .none, additionHeaders: headers)
 
         // MARK: - Account authentication
-        case .authConfig, .authMe, .authResendVerification, .authDeleteAccount:
+        case .authConfig, .authMe, .authResendVerification:
             return .requestParametersAndHeaders(bodyParameters: .none, bodyEncoding: .urlEncoding, urlParameters: .none, additionHeaders: headers)
+        case .authDeleteAccount(let appleCode):
+            guard let appleCode else {
+                return .requestParametersAndHeaders(bodyParameters: .none, bodyEncoding: .urlEncoding, urlParameters: .none, additionHeaders: headers)
+            }
+            return .requestParametersAndHeaders(bodyParameters: ["apple_authorization_code": appleCode], bodyEncoding: .jsonEncoding, urlParameters: .none, additionHeaders: headers)
         case .authRegister(let email, let password, let name):
             var parameters: Parameters = ["email": email, "password": password]
             if let name, !name.isEmpty { parameters["name"] = name }

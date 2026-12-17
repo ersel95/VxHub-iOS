@@ -170,9 +170,13 @@ public extension VxHub {
         handleLogout(completion: nil)
     }
 
-    /// Deletes the account. The device stays, unattached.
+    /// Deletes the account. The device stays, unattached. Someone who signed in with Apple first confirms in Apple's
+    /// sheet, so that the authorization can be revoked; closing it throws Apple's cancel error and keeps the account.
     func deleteAuthenticatedAccount() async throws {
-        try await VxAuthNetworkManager().deleteAccount()
+        try await VxAccountDeletion(
+            appleCode: { try await VxAppleCodeRequest.run() },
+            delete: { try await VxAuthNetworkManager().deleteAccount(appleCode: $0) }
+        ).run(providers: currentUser?.providers ?? [])
         await VxAuthSession.shared.clear()
     }
 
