@@ -106,7 +106,7 @@ internal final class VxAuthNetworkManager: @unchecked Sendable {
 
             // The token was rejected despite looking fresh — refresh once, then retry.
             let refreshed = await VxAuthSession.shared.refreshNow()
-            guard refreshed else { throw VxHubError.sessionExpired }
+            guard refreshed else { throw await VxAuthSession.shared.refreshFailure }
             do {
                 return try await perform(route, as: type)
             } catch let retryError as VxHubError {

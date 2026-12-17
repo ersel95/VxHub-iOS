@@ -38,6 +38,21 @@ public extension VxHub {
         VxAuthStateStore.shared.config
     }
 
+    /**
+     The account's access token, for calls to the app's own backend.
+
+     Refreshed first when it is about to expire. Nil when nobody is signed in or
+     the refresh could not be made. Never store or log it.
+     */
+    func validAccessToken() async -> String? {
+        do {
+            try await VxAuthSession.shared.ensureFreshToken()
+        } catch {
+            return nil
+        }
+        return await VxAuthSession.shared.currentSession?.accessToken
+    }
+
     /// Bearer token for the current request, if any. Used when building headers.
     internal var currentAccessToken: String? {
         VxAuthStateStore.shared.session?.accessToken
