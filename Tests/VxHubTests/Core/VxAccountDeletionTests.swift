@@ -26,14 +26,14 @@ final class VxAccountDeletionTests: XCTestCase {
 
     func testAppleUserIsAskedAndTheCodeIsSent() async throws {
         let calls = Calls()
-        try await deletion(calls).run(providers: ["google", "apple"])
+        try await deletion(calls).run(providers: { ["google", "apple"] })
         let deletions = await calls.deletions
         XCTAssertEqual(deletions, ["code-1"])
     }
 
     func testGoogleOnlyUserIsNotAsked() async throws {
         let calls = Calls()
-        try await deletion(calls).run(providers: ["google"])
+        try await deletion(calls).run(providers: { ["google"] })
         let sheets = await calls.sheets
         let deletions = await calls.deletions
         XCTAssertEqual(sheets, 0)
@@ -43,7 +43,7 @@ final class VxAccountDeletionTests: XCTestCase {
     func testCancellingApplesSheetKeepsTheAccount() async {
         let calls = Calls()
         do {
-            try await deletion(calls, code: .failure(appleError(.canceled))).run(providers: ["apple"])
+            try await deletion(calls, code: .failure(appleError(.canceled))).run(providers: { ["apple"] })
             XCTFail("a cancelled sheet must throw")
         } catch {
             XCTAssertEqual((error as NSError).code, ASAuthorizationError.canceled.rawValue)
@@ -55,9 +55,28 @@ final class VxAccountDeletionTests: XCTestCase {
     /// Say, a phone without an Apple account: the person must still be able to delete theirs.
     func testAnyOtherAppleErrorStillDeletes() async throws {
         let calls = Calls()
-        try await deletion(calls, code: .failure(appleError(.unknown))).run(providers: ["apple"])
+        try await deletion(calls, code: .failure(appleError(.unknown))).run(providers: { ["apple"] })
         let deletions = await calls.deletions
         XCTAssertEqual(deletions, [nil])
+    }
+
+    /// After an offline launch nobody knows yet how the account signs in: deleting then would skip Apple unnoticed.
+    func testNothingIsDeletedWhenTheProvidersCannotBeRead() async {
+        let calls = Calls()
+        do {
+            try await deletion(calls).run(providers: { throw VxHubError.networkUnavailable })
+            XCTFail("must throw")
+        } catch {}
+        let sheets = await calls.sheets
+        let deletions = await calls.deletions
+        XCTAssertEqual(sheets, 0)
+        XCTAssertTrue(deletions.isEmpty)
+    }
+
+    /// A second try would meet a deleted account and report a failure that did not happen.
+    func testDeletingIsSentOnce() {
+        XCTAssertEqual(VxHubApi.authDeleteAccount(appleCode: nil).maxRetries, 0)
+        XCTAssertEqual(VxHubApi.authMe.maxRetries, 2)
     }
 
     func testTheCodeTravelsInTheBody() {

@@ -127,7 +127,7 @@ internal final class VxAuthNetworkManager: @unchecked Sendable {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await router.request(route)
+            (data, response) = try await router.request(route, maxRetries: route.maxRetries)
         } catch let urlError as URLError {
             // A tunnel that dropped or a plane on airplane mode is not an auth
             // problem, and "Something went wrong, try again" sends people to

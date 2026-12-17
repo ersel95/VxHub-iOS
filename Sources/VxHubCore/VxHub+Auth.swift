@@ -175,7 +175,7 @@ public extension VxHub {
         try await VxAccountDeletion(
             appleCode: { try await VxAppleCodeRequest.run() },
             delete: { try await VxAuthNetworkManager().deleteAccount(appleCode: $0) }
-        ).run(providers: currentUser?.providers ?? [])
+        ).run(providers: { try await VxHub.shared.refreshCurrentUser().providers })
         await VxAuthSession.shared.clear()
     }
 
