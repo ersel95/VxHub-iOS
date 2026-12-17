@@ -7,6 +7,6 @@
 
 import Foundation
 
-enum VxSignInMethods: String {
+enum VxSignInMethods: String, Sendable {
     case google, apple
 }

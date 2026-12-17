@@ -1381,45 +1381,45 @@ final public class VxHub : NSObject, @unchecked Sendable{
             let accountId = userID ?? ""
             let unwrappedEmail = email ?? ""
 
-            // Establishes an account session first when the project has accounts
-            // enabled; the device call below still runs either way so device
-            // state, purchases and support stay in step.
             Task {
-                _ = await VxHub.shared.completeSocialSignIn(
-                    provider: VxSignInMethods.google.rawValue,
-                    token: idToken,
-                    accountId: accountId,
-                    name: name,
-                    email: unwrappedEmail,
-                )
-            }
-
-            VxNetworkManager().signInRequest(provider: VxSignInMethods.google.rawValue, token: idToken, accountId: accountId, name: name, email: unwrappedEmail) { response, error in
-                if let error = error {
-                    completion(false, NSError(domain: "VxHub", code: -1, userInfo: [NSLocalizedDescriptionKey: error]))
-                    return
-                }
-
-                if response?.social?.status == true {
-                    completion(true, nil)
-                    VxProviderRegistry.shared.purchaseProvider?.setEmail(unwrappedEmail)
-                    VxProviderRegistry.shared.purchaseProvider?.setDisplayName(name)
-                    #if os(iOS)
-                    if !unwrappedEmail.isEmpty {
-                        VxProviderRegistry.shared.pushProvider?.addEmail(unwrappedEmail)
+                do {
+                    let signedIn = try await VxHub.shared.completeSocialSignIn(
+                        provider: .google,
+                        token: idToken,
+                        accountId: accountId,
+                        name: name,
+                        email: unwrappedEmail
+                    )
+                    guard signedIn else {
+                        throw VxHubError.signInFailed(provider: "Google", reason: "Sign in failed")
                     }
-                    #endif
-                    VxProviderRegistry.shared.analyticsProvider?.setLoginDatas(name, unwrappedEmail)
-                    VxLogger.shared.success("Sign in with Google success")
-                } else {
-                    completion(false, NSError(domain: "VxHub", code: -1, userInfo: [NSLocalizedDescriptionKey: "Sign in failed"]))
-                    VxLogger.shared.error("Sign in with Google failed")
+                    await MainActor.run {
+                        VxHub.shared.shareSignInWithProviders(name: name, email: unwrappedEmail)
+                        VxLogger.shared.success("Sign in with Google success")
+                        completion(true, nil)
+                    }
+                } catch {
+                    VxLogger.shared.error("Sign in with Google failed: \(error)")
+                    await MainActor.run { completion(false, error) }
                 }
             }
         }
     }
     #endif
     
+    /// Tells the purchase, push and analytics services who signed in.
+    internal func shareSignInWithProviders(name: String?, email: String?) {
+        let registry = VxProviderRegistry.shared
+        registry.purchaseProvider?.setDisplayName(name)
+        registry.purchaseProvider?.setEmail(email)
+        #if os(iOS)
+        if let email, !email.isEmpty {
+            registry.pushProvider?.addEmail(email)
+        }
+        #endif
+        registry.analyticsProvider?.setLoginDatas(name, email)
+    }
+
     //MARK: - Apple Auth
     private var appleSignInCompletion: ((_ isSuccess: Bool?, _ error: Error?) -> Void)?
     #if canImport(UIKit)
@@ -2388,47 +2388,37 @@ extension VxHub: ASAuthorizationControllerDelegate {
         let unwrappedMail = appleIdCredentialMail ?? jwtDecodedMail
         let capturedDisplayName = displayName
         Task {
-            _ = await VxHub.shared.completeSocialSignIn(
-                provider: VxSignInMethods.apple.rawValue,
-                token: token,
-                accountId: accountId,
-                name: capturedDisplayName,
-                email: unwrappedMail,
-            )
-        }
-
-        VxNetworkManager().signInRequest(provider: VxSignInMethods.apple.rawValue, token: token, accountId: accountId, name: capturedDisplayName, email: unwrappedMail) { [weak self] response, error in
-            DispatchQueue.main.async {
-                guard let self = self else { return }
-                
-                if let error = error {
-                    self.appleSignInCompletion?(nil, NSError(domain: "VxHub", code: -1, userInfo: [NSLocalizedDescriptionKey: error]))
-                    VxLogger.shared.error("Sign in with Apple failed: \(error)")
-                    return
+            do {
+                let signedIn = try await VxHub.shared.completeSocialSignIn(
+                    provider: .apple,
+                    token: token,
+                    accountId: accountId,
+                    name: capturedDisplayName,
+                    email: unwrappedMail
+                )
+                guard signedIn else {
+                    throw VxHubError.signInFailed(provider: "Apple", reason: "Sign in failed")
                 }
-                
-                if response?.social?.status == true {
-                    let keychainManager = VxKeychainManager()
-                    keychainManager.setAppleLoginDatas(capturedDisplayName, unwrappedMail)
-                    self.appleSignInCompletion?(true, nil)
-                    VxProviderRegistry.shared.purchaseProvider?.setDisplayName(capturedDisplayName)
-                    VxProviderRegistry.shared.purchaseProvider?.setEmail(unwrappedMail)
-                    #if os(iOS)
-                    if let unwrappedMail {
-                        VxProviderRegistry.shared.pushProvider?.addEmail(unwrappedMail)
-                    }
-                    #endif
-                    VxProviderRegistry.shared.analyticsProvider?.setLoginDatas(capturedDisplayName, unwrappedMail)
+                await MainActor.run {
+                    VxKeychainManager().setAppleLoginDatas(capturedDisplayName, unwrappedMail)
+                    VxHub.shared.shareSignInWithProviders(name: capturedDisplayName, email: unwrappedMail)
                     VxLogger.shared.success("Sign in with Apple success")
-                } else {
-                    self.appleSignInCompletion?(nil, NSError(domain: "VxHub", code: -1, userInfo: [NSLocalizedDescriptionKey: "Sign in failed"]))
-                    VxLogger.shared.error("Sign in with Apple failed")
+                    VxHub.shared.finishAppleSignIn(true, nil)
                 }
-                self.appleSignInCompletion = nil
+            } catch {
+                VxLogger.shared.error("Sign in with Apple failed: \(error)")
+                await MainActor.run { VxHub.shared.finishAppleSignIn(nil, error) }
             }
         }
     }
-    
+
+    /// Hands the result over once; a later sign-in brings its own completion.
+    private func finishAppleSignIn(_ isSuccess: Bool?, _ error: Error?) {
+        let completion = appleSignInCompletion
+        appleSignInCompletion = nil
+        completion?(isSuccess, error)
+    }
+
     public func authorizationController(controller: ASAuthorizationController,
                                         didCompleteWithError error: Error) {
         appleSignInCompletion?(nil, error)
