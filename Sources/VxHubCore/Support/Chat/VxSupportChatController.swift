@@ -15,10 +15,10 @@ final class VxSupportChatController: UIViewController {
     private var disposeBag = Set<AnyCancellable>()
     private var isVisible = false
 
-    init(ticketId: String?, configuration: VxSupportConfiguration, service: any VxSupportService) {
+    init(ticketId: String?, draft: String = "", configuration: VxSupportConfiguration, service: any VxSupportService) {
         self.configuration = configuration
         model = VxSupportChatModel(
-            ticketId: ticketId, service: service, language: VxHub.shared.preferredLanguage
+            ticketId: ticketId, draft: draft, service: service, language: VxHub.shared.preferredLanguage
         )
         super.init(nibName: nil, bundle: nil)
     }

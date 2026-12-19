@@ -13,13 +13,15 @@ import UIKit
 final class VxSupportContainerController: UIViewController {
 
     private let configuration: VxSupportConfiguration
+    private let newChatDraft: String?
     private var supportController: VxSupportViewController?
 
     /// Set only when there was no navigation controller to use.
     private(set) var ownNavigationController: UINavigationController?
 
-    init(configuration: VxSupportConfiguration) {
+    init(configuration: VxSupportConfiguration, newChatDraft: String? = nil) {
         self.configuration = configuration
+        self.newChatDraft = newChatDraft
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -49,6 +51,7 @@ final class VxSupportContainerController: UIViewController {
         let controller = VxSupportViewController(
             viewModel: VxSupportViewModel(configuration: configuration)
         )
+        controller.newChatDraft = newChatDraft
         supportController = controller
 
         if let navigationController {

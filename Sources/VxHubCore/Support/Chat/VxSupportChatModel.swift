@@ -37,7 +37,9 @@ final class VxSupportChatModel: ObservableObject {
     /// True while the AI question is on screen.
     /// The server refused because too much was sent.
     @Published private(set) var isLimited = false
-    @Published var draft = ""
+    @Published var draft: String
+    /// Opened with a text to send: other sentences to start with would only compete with it.
+    private let hasPreparedDraft: Bool
 
     /// New messages from the other side, for VoiceOver.
     var onIncoming: ((String) -> Void)?
@@ -52,8 +54,10 @@ final class VxSupportChatModel: ObservableObject {
     private var configTask: Task<VxSupportChatConfig?, Never>?
     private var isOnScreen = false
 
-    init(ticketId: String?, service: any VxSupportService, language: String?) {
+    init(ticketId: String?, draft: String = "", service: any VxSupportService, language: String?) {
         self.ticketId = ticketId
+        self.draft = String(draft.prefix(Self.maxLength))
+        hasPreparedDraft = !draft.isEmpty
         self.service = service
         self.language = language
         phase = ticketId == nil ? .ready : .loading
@@ -61,7 +65,7 @@ final class VxSupportChatModel: ObservableObject {
 
     /// Sentences to start with; only before the first message.
     var starters: [VxSupportChatConfig.Starter] {
-        ticketId == nil && items.isEmpty ? config?.starters ?? [] : []
+        ticketId == nil && items.isEmpty && !hasPreparedDraft ? config?.starters ?? [] : []
     }
 
     /// Answers offered with the last message.

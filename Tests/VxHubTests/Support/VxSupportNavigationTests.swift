@@ -58,6 +58,35 @@ final class VxSupportNavigationTests: XCTestCase {
         XCTAssertEqual(navigation.viewControllers.count, 1)
     }
 
+    func testADraftOpensANewChatOnceAlsoWithChats() {
+        for tickets in [nil, []] as [[VxGetTicketsResponse]?] {
+            let controller = makeSupportController(tickets: tickets)
+            controller.newChatDraft = "Help with X"
+            let navigation = UINavigationController(rootViewController: controller)
+            show(navigation)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+
+            XCTAssertEqual(navigation.viewControllers.count, 2)
+            let chat = navigation.viewControllers.last as? VxSupportChatController
+            XCTAssertNil(chat?.model.ticketId)
+            XCTAssertEqual(chat?.model.draft, "Help with X")
+            XCTAssertEqual(chat?.model.items.count, 0, "nothing is sent by itself")
+
+            navigation.popViewController(animated: false)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+            XCTAssertEqual(navigation.viewControllers.count, 1)
+        }
+    }
+
+    func testTheContainerHandsTheDraftOn() {
+        let container = VxSupportContainerController(configuration: VxSupportConfiguration(), newChatDraft: "Help with X")
+        let navigation = UINavigationController(rootViewController: host(container))
+        show(navigation)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+
+        XCTAssertEqual((navigation.viewControllers.last as? VxSupportChatController)?.model.draft, "Help with X")
+    }
+
     func testCloseButtonOnlyWhenRequested() {
         let plain = makeSupportController()
         plain.loadViewIfNeeded()

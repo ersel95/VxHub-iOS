@@ -32,6 +32,19 @@ final class VxSupportChatModelTests: XCTestCase {
         model.disappear()
     }
 
+    func testAPreparedDraftWaitsForSendAndHidesTheStarters() async {
+        let model = VxSupportChatModel(ticketId: nil, draft: "Help with X", service: service, language: "tr")
+        model.appear()
+        await until { model.config != nil }
+        XCTAssertTrue(model.starters.isEmpty)
+        XCTAssertFalse(service.calls.contains { $0.hasPrefix("start") })
+
+        model.sendDraft()
+        await until { service.calls.contains("start:Help with X") }
+        XCTAssertEqual(model.draft, "")
+        model.disappear()
+    }
+
     func testAFailedMessageIsSentAgainWithTheSameId() async {
         service.sendError = VxHubError.requestFailed(statusCode: 500)
         let model = makeModel()

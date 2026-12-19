@@ -353,6 +353,8 @@ Wraps the support/contact-us UIViewController for SwiftUI presentation.
 
 ```swift
 VxSupportView(configuration: VxSupportConfiguration())
+// A new chat with the message already written; nothing is sent until the user taps send
+VxSupportView(newChatDraft: "I need help with …")
 ```
 
 ### VxPromoOfferView

@@ -18,6 +18,8 @@ final public class VxSupportViewController: VxNiblessViewController {
     var stylesNavigationBar = true
     /// For a screen presented without anything else to leave it with.
     var showsCloseButton = false
+    /// Opens a new chat with this text waiting in the message field, once. Set before the view loads.
+    var newChatDraft: String?
     
     public init(viewModel: VxSupportViewModel) {
         self.viewModel = viewModel
@@ -34,12 +36,21 @@ final public class VxSupportViewController: VxNiblessViewController {
         super.viewDidLoad()
         setupNavigation()
         observeLoadingState()
-        openFirstChatWhenEmpty()
+        // The draft opens the new chat itself.
+        if newChatDraft == nil { openFirstChatWhenEmpty() }
     }
     
     public override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         viewModel.fetchTickets()
+    }
+
+    /// Not earlier: pushing while this screen is still on its way in would break the navigation.
+    public override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard let draft = newChatDraft else { return }
+        newChatDraft = nil
+        open(ticketId: nil, draft: draft, animated: false)
     }
     
     private func setupNavigation() {
@@ -108,7 +119,7 @@ extension VxSupportViewController: @preconcurrency VxSupportRootViewDelegate {
         open(ticketId: nil, animated: animated)
     }
 
-    private func open(ticketId: String?, animated: Bool) {
+    private func open(ticketId: String?, draft: String = "", animated: Bool) {
         // Already on its way to a chat: a second quick tap must not open another one.
         guard let navigationController,
               let top = navigationController.topViewController,
@@ -116,6 +127,7 @@ extension VxSupportViewController: @preconcurrency VxSupportRootViewDelegate {
         else { return }
         let chat = VxSupportChatController(
             ticketId: ticketId,
+            draft: draft,
             configuration: viewModel.configuration,
             service: viewModel.service
         )

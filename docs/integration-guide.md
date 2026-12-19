@@ -481,6 +481,9 @@ NavigationLink("Contact Us") { VxSupportView() }
 
 // Or as a sheet: the screen brings its own bar with a close button
 .sheet(isPresented: $showSupport) { VxSupportView() }
+
+// From a place with a problem to describe: a new chat with the message written, the user only taps send
+VxSupportView(newChatDraft: "I need help with …")
 ```
 
 ### What the user gets
