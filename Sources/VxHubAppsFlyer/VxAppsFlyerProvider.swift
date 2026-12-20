@@ -16,6 +16,9 @@ public final class VxAppsFlyerProvider: NSObject, VxAttributionProvider, @unchec
 
     public override init() {
         super.init()
+        // AppsFlyer reads the app state while it creates its shared instance. Apps register providers
+        // at launch on the main thread, so it is created here, before a network queue asks for the UID.
+        Self.onMain { _ = AppsFlyerLib.shared() }
     }
 
     // MARK: - VxAttributionProvider
