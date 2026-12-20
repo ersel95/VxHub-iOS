@@ -24,6 +24,17 @@ public final class VxAppsFlyerProvider: NSObject, VxAttributionProvider, @unchec
         return AppsFlyerLib.shared().getAppsFlyerUID()
     }
 
+    /// VxHub calls in from its network queues, but AppsFlyer reads `UIApplication.applicationState`,
+    /// which UIKit allows only on the main thread. Every call into AppsFlyer goes through here.
+    static func onMain(_ work: @escaping @MainActor () -> Void) {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated(work)
+        } else {
+            nonisolated(unsafe) let work = work
+            DispatchQueue.main.async { work() }
+        }
+    }
+
     public func initialize(
         devKey: String,
         appID: String,
@@ -32,23 +43,26 @@ public final class VxAppsFlyerProvider: NSObject, VxAttributionProvider, @unchec
         currentDeviceLanguage: String
     ) {
         self.vxDelegate = delegate
-        AppsFlyerLib.shared().initialize(devKey: devKey, appId: appID)
-        AppsFlyerLib.shared().customerUserID = customerUserID
-        AppsFlyerLib.shared().shouldCollectDeviceName = true
-        AppsFlyerLib.shared().currentDeviceLanguage = currentDeviceLanguage
-        AppsFlyerLib.shared().delegate = self
+        Self.onMain { [self] in
+            AppsFlyerLib.shared().initialize(devKey: devKey, appId: appID)
+            AppsFlyerLib.shared().customerUserID = customerUserID
+            AppsFlyerLib.shared().shouldCollectDeviceName = true
+            AppsFlyerLib.shared().currentDeviceLanguage = currentDeviceLanguage
+            AppsFlyerLib.shared().delegate = self
+        }
     }
 
     public func start() {
-        Task { @MainActor in VxAppsFlyerSession.shared.listen(attTimeout: 60) }
+        Self.onMain { VxAppsFlyerSession.shared.listen(attTimeout: 60) }
     }
 
     public func logEvent(eventName: String, values: [String: Any]?) {
-        AppsFlyerLib.shared().logEvent(eventName, withValues: values)
+        nonisolated(unsafe) let values = values
+        Self.onMain { AppsFlyerLib.shared().logEvent(eventName, withValues: values) }
     }
 
     public func changeVid(customerUserID: String) {
-        AppsFlyerLib.shared().customerUserID = customerUserID
+        Self.onMain { AppsFlyerLib.shared().customerUserID = customerUserID }
     }
 }
 
