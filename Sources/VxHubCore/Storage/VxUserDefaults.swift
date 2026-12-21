@@ -7,13 +7,35 @@
 
 import Foundation
 
+/// The downloaded translations, kept in memory: every label on a screen looks one up, and `UserDefaults`
+/// builds the whole dictionary anew on each read.
+private final class VxLocalizationTable: @unchecked Sendable {
+    static let shared = VxLocalizationTable()
+    private let lock = NSLock()
+    private var table: [String: Any]?
+
+    func read(orLoad load: () -> [String: Any]) -> [String: Any] {
+        lock.withLock {
+            if let table { return table }
+            let loaded = load()
+            table = loaded
+            return loaded
+        }
+    }
+
+    func replace(with new: [String: Any]) {
+        lock.withLock { table = new }
+    }
+}
+
 internal extension UserDefaults {
     
     static var VxHub_localizeFile: Dictionary<String, Any> {
         get {
-            return UserDefaults.standard.dictionary(forKey: #function) ?? [:]
+            return VxLocalizationTable.shared.read { UserDefaults.standard.dictionary(forKey: #function) ?? [:] }
         }
         set(newValue) {
+            VxLocalizationTable.shared.replace(with: newValue)
             UserDefaults.standard.set(newValue, forKey: #function)
         }
     }

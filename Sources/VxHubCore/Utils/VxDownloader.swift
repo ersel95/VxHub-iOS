@@ -108,7 +108,7 @@ public struct VxDownloader {
             let savedFileURL = manager.vxHubDirectoryURL(for: .thirdPartyDir).appendingPathComponent(fileName)
             return savedFileURL
         } completion: { result, error in
-            guard let url = URL(string: urlString ?? "") else {
+            guard error == nil, let url = URL(string: urlString ?? "") else {
                 completion(result, error)
                 return
             }
@@ -127,7 +127,7 @@ public struct VxDownloader {
             return
         }
         download(from: urlString) { data in
-            VxLocalizer.shared.parseToUserDefaults(data)
+            try VxLocalizer.shared.parseToUserDefaults(data)
         } completion: { _, error in
             if let error {
                 VxLogger.shared.error("Could not download localizables from \(urlString): \(error.localizedDescription)")
@@ -166,13 +166,13 @@ public struct VxDownloader {
         }
 
         VxLogger.shared.log("Downloading \(url)", level: .info)
-        let task = URLSession.shared.downloadTask(with: url) { tempLocalUrl, _, error in
+        let task = URLSession.shared.downloadTask(with: url) { tempLocalUrl, response, error in
             if let error = error {
                 DispatchQueue.main.async { completion(nil, error, false) }
                 return
             }
 
-            guard let tempLocalUrl = tempLocalUrl else {
+            guard let tempLocalUrl = tempLocalUrl, Self.isSuccess(response) else {
                 DispatchQueue.main.async { completion(nil, URLError(.badServerResponse), false) }
                 return
             }
@@ -188,9 +188,19 @@ public struct VxDownloader {
         task.resume()
     }
 
+    /// An error answer has a body too. Kept as the file, it would stay until the URL changes.
+    private static func isSuccess(_ response: URLResponse?) -> Bool {
+        guard let http = response as? HTTPURLResponse else { return true }
+        return (200...299).contains(http.statusCode)
+    }
+
+    private static func isUnreadable(_ error: Error) -> Bool {
+        (error as? URLError)?.code == .cannotParseResponse || (error as NSError).domain == NSCocoaErrorDomain
+    }
+
     // MARK: - Async Methods
 
-    /// Downloads data from a URL. Returns nil if already cached.
+    /// Downloads data from a URL. Returns nil if already cached; throws `.badServerResponse` for an error answer.
     private func download(from url: URL) async throws -> Data? {
         guard !fileExistsOnDisk(for: url) else {
             return nil // already cached on disk
@@ -201,7 +211,8 @@ public struct VxDownloader {
         }
 
         VxLogger.shared.log("Downloading \(url)", level: .info)
-        let (tempLocalUrl, _) = try await URLSession.shared.download(from: url)
+        let (tempLocalUrl, response) = try await URLSession.shared.download(from: url)
+        guard Self.isSuccess(response) else { throw URLError(.badServerResponse) }
         let data = try Data(contentsOf: tempLocalUrl)
         return data
     }
@@ -252,7 +263,14 @@ public struct VxDownloader {
             return nil
         }
 
-        let data = try await download(from: url)
+        let data: Data?
+        do {
+            data = try await download(from: url)
+        } catch let error as URLError where error.code == .badServerResponse {
+            // `try await initialize` fails when this throws; the launch goes on without the file.
+            VxLogger.shared.error("Could not download \(fileName) from \(urlString): \(error.localizedDescription)")
+            return nil
+        }
 
         let manager = VxFileManager()
         if let data = data {
@@ -274,10 +292,14 @@ public struct VxDownloader {
             return
         }
 
-        let data = try await download(from: url)
-
-        if let data = data {
-            VxLocalizer.shared.parseToUserDefaults(data)
+        do {
+            if let data = try await download(from: url) {
+                try VxLocalizer.shared.parseToUserDefaults(data)
+            }
+        } catch where (error as? URLError)?.code == .badServerResponse || Self.isUnreadable(error) {
+            // `try await initialize` fails when this throws; the launch goes on with the strings it has.
+            VxLogger.shared.error("Could not download localizables from \(urlString): \(error.localizedDescription)")
+            return
         }
 
         await MainActor.run {
