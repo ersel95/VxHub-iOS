@@ -80,7 +80,9 @@ public final class VxLogger: @unchecked Sendable {
         log(message, level: .info, type: .success)
     }
 
+    /// Debug builds only: the headers and the body carry tokens and passwords.
     public func logRequest(request: URLRequest) {
+        #if DEBUG
         guard minimumLogLevel <= .debug else { return }
         print("\n - - - - - - - - - - OUTGOING - - - - - - - - - - \n")
         defer { print("\n - - - - - - - - - -  END - - - - - - - - - - \n") }
@@ -106,5 +108,6 @@ public final class VxLogger: @unchecked Sendable {
         }
 
         print(logOutput)
+        #endif
     }
 }
