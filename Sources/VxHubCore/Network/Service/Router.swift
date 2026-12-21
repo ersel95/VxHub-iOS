@@ -36,7 +36,15 @@ class Router<EndPoint: EndPointType>: NetworkRouter, @unchecked Sendable {
     private let vxHubNetworkQueue = DispatchQueue(label: "com.vxhub.networkQueue", qos: .userInitiated)
     private let vxHubNetworkResponseQueue = DispatchQueue.main
 
+    /// Only tests pass one; every router shares one session otherwise.
+    private let ownSession: URLSession?
+
+    init(session: URLSession? = nil) {
+        self.ownSession = session
+    }
+
     private var session: URLSession {
+        if let ownSession { return ownSession }
         RouterConfig.lock.lock()
         defer { RouterConfig.lock.unlock() }
         if let existing = RouterConfig.sharedSession {
@@ -62,9 +70,9 @@ class Router<EndPoint: EndPointType>: NetworkRouter, @unchecked Sendable {
     }
 
     private func performRequest(_ request: URLRequest, retriesLeft: Int, completion: @escaping NetworkRouterCompletion) {
-        let currentTask = session.dataTask(with: request) { [weak self] data, response, error in
-            guard let self = self else { return }
-
+        // Holds the router until the answer: callers like `VxNetworkManager().send…` keep no reference, and
+        // with a weak one their retries and completions never ran.
+        let currentTask = session.dataTask(with: request) { data, response, error in
             // Retry on transport errors (not HTTP errors), if retries remain
             if let error = error as? URLError, retriesLeft > 0 {
                 VxLogger.shared.warning("Network request failed (\(error.code.rawValue)), retrying... (\(retriesLeft) left)")

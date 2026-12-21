@@ -9,6 +9,35 @@ internal final class VxSessionTracker: @unchecked Sendable {
 
     static let shared = VxSessionTracker()
 
+    /// One request to the backend.
+    struct Upload: @unchecked Sendable {
+        enum Kind { case start, events, end }
+        let kind: Kind
+        let body: [String: Any]
+    }
+
+    enum Outcome: Sendable {
+        case delivered
+        /// No answer, or the server was busy: the same request can succeed later.
+        case retryLater
+        /// The server refused the request; sending it again would not help.
+        case rejected
+
+        init(status: Int?, error: Error?) {
+            guard error == nil, let status else { self = .retryLater; return }
+            switch status {
+            case 200...299: self = .delivered
+            case 429, 500...599: self = .retryLater
+            default: self = .rejected
+            }
+        }
+    }
+
+    typealias Send = @Sendable (Upload, @escaping @Sendable (Outcome) -> Void) -> Void
+
+    /// Requests kept while there is no connection; beyond this the oldest is dropped.
+    static let maxUnsent = 20
+
     // MARK: - Session State
 
     private var sessionId: String = ""
@@ -16,18 +45,27 @@ internal final class VxSessionTracker: @unchecked Sendable {
     private var currentScreen: String?
     private var screenEnteredAt: CFAbsoluteTime = 0
     private var pendingEvents: [[String: Any]] = []
+    /// Requests to send again with the next flush, oldest first. In memory: they do not survive the app.
+    private var unsent: [Upload] = []
     private let queue = DispatchQueue(label: "com.vxhub.session-tracker", qos: .utility)
     private var isStarted = false
     private var flushWorkItem: DispatchWorkItem?
 
-    private init() {}
+    /// How long the tracker waits for more events before it sends.
+    private let flushDelay: TimeInterval
+    private let send: Send
+
+    init(flushDelay: TimeInterval = 5, send: @escaping Send = VxSessionTracker.sendToBackend) {
+        self.flushDelay = flushDelay
+        self.send = send
+    }
 
     // MARK: - Lifecycle
 
     func start() {
         guard !isStarted else { return }
         isStarted = true
-        print("[VxSession] ✅ Tracker started")
+        log("✅ Tracker started")
         beginNewSession()
 
         #if canImport(UIKit) && os(iOS)
@@ -44,7 +82,7 @@ internal final class VxSessionTracker: @unchecked Sendable {
                 name: UIApplication.willEnterForegroundNotification,
                 object: nil
             )
-            print("[VxSession] ✅ Background/Foreground observers registered")
+            self.log("✅ Background/Foreground observers registered")
         }
         #endif
     }
@@ -52,7 +90,7 @@ internal final class VxSessionTracker: @unchecked Sendable {
     // MARK: - Public Tracking API
 
     func trackScreen(_ name: String) {
-        print("[VxSession] 📱 trackScreen(\"\(name)\")")
+        log("📱 trackScreen(\"\(name)\")")
         queue.async { [weak self] in
             guard let self else { return }
 
@@ -69,7 +107,7 @@ internal final class VxSessionTracker: @unchecked Sendable {
     }
 
     func trackEvent(_ name: String, properties: [String: Any]? = nil) {
-        print("[VxSession] 🎯 trackEvent(\"\(name)\", properties: \(properties ?? [:]))")
+        log("🎯 trackEvent(\"\(name)\", properties: \(properties ?? [:]))")
         queue.async { [weak self] in
             guard let self else { return }
             self.enqueue(eventName: name, screenName: self.currentScreen, properties: properties, durationMs: nil)
@@ -89,7 +127,7 @@ internal final class VxSessionTracker: @unchecked Sendable {
         sessionId = UUID().uuidString
         eventIndex = 0
         currentScreen = nil
-        print("[VxSession] 🆕 New session: \(sessionId.prefix(8))...")
+        log("🆕 New session: \(sessionId.prefix(8))...")
 
         let metadata: [String: Any] = [
             "appVersion": Self.appVersion,
@@ -102,7 +140,7 @@ internal final class VxSessionTracker: @unchecked Sendable {
     }
 
     @objc private func appDidEnterBackground() {
-        print("[VxSession] ⏸️ App entered background")
+        log("⏸️ App entered background")
         queue.async { [weak self] in
             guard let self else { return }
             if let screen = self.currentScreen {
@@ -116,7 +154,7 @@ internal final class VxSessionTracker: @unchecked Sendable {
     }
 
     @objc private func appWillEnterForeground() {
-        print("[VxSession] ▶️ App entered foreground")
+        log("▶️ App entered foreground")
         queue.async { [weak self] in
             self?.beginNewSession()
         }
@@ -136,7 +174,7 @@ internal final class VxSessionTracker: @unchecked Sendable {
 
         pendingEvents.append(event)
         eventIndex += 1
-        print("[VxSession] 📝 Enqueued: \(eventName) (index: \(eventIndex - 1), pending: \(pendingEvents.count))")
+        log("📝 Enqueued: \(eventName) (index: \(eventIndex - 1), pending: \(pendingEvents.count))")
     }
 
     // MARK: - Flush (debounced 5 seconds, immediate on background)
@@ -147,14 +185,18 @@ internal final class VxSessionTracker: @unchecked Sendable {
             self?.flushNow()
         }
         flushWorkItem = work
-        queue.asyncAfter(deadline: .now() + 5, execute: work)
-        print("[VxSession] ⏱️ Flush scheduled in 5s (pending: \(pendingEvents.count) events)")
+        queue.asyncAfter(deadline: .now() + flushDelay, execute: work)
+        log("⏱️ Flush scheduled in 5s (pending: \(pendingEvents.count) events)")
     }
 
     private func flushNow() {
         flushWorkItem?.cancel()
+        let again = unsent
+        unsent = []
+        again.forEach(deliver)
+
         guard !pendingEvents.isEmpty else {
-            print("[VxSession] ⚠️ Flush skipped - no pending events")
+            log("⚠️ Flush skipped - no pending events")
             return
         }
         let events = pendingEvents
@@ -162,20 +204,14 @@ internal final class VxSessionTracker: @unchecked Sendable {
         pendingEvents = []
 
         let eventCount = events.count
-        print("[VxSession] 🚀 Flushing \(eventCount) events for session \(sid.prefix(8))...")
+        log("🚀 Flushing \(eventCount) events for session \(sid.prefix(8))...")
 
         let body: [String: Any] = [
             "sessionId": sid,
             "events": events
         ]
 
-        VxNetworkManager().sendSessionEvents(body: body) { error in
-            if let error {
-                print("[VxSession] ❌ Events flush FAILED: \(error)")
-            } else {
-                print("[VxSession] ✅ Events flush SUCCESS (\(eventCount) events)")
-            }
-        }
+        deliver(Upload(kind: .events, body: body))
     }
 
     // MARK: - Network
@@ -188,15 +224,9 @@ internal final class VxSessionTracker: @unchecked Sendable {
             "countryCode": metadata["countryCode"] as? String ?? ""
         ]
 
-        print("[VxSession] 🔵 Sending session/start for \(sessionId.prefix(8))...")
+        log("🔵 Sending session/start for \(sessionId.prefix(8))...")
 
-        VxNetworkManager().sendSessionStart(body: body) { error in
-            if let error {
-                print("[VxSession] ❌ Session start FAILED: \(error)")
-            } else {
-                print("[VxSession] ✅ Session start SUCCESS")
-            }
-        }
+        deliver(Upload(kind: .start, body: body))
     }
 
     private func sendSessionEnd() {
@@ -205,14 +235,31 @@ internal final class VxSessionTracker: @unchecked Sendable {
             "exitScreen": currentScreen ?? ""
         ]
 
-        print("[VxSession] 🔴 Sending session/end for \(sessionId.prefix(8))... (exitScreen: \(currentScreen ?? "none"))")
+        log("🔴 Sending session/end for \(sessionId.prefix(8))... (exitScreen: \(currentScreen ?? "none"))")
 
-        VxNetworkManager().sendSessionEnd(body: body) { error in
-            if let error {
-                print("[VxSession] ❌ Session end FAILED: \(error)")
-            } else {
-                print("[VxSession] ✅ Session end SUCCESS")
+        // Not kept when it fails: the server ends the session when the request arrives, so a late one
+        // would make the session longer than it was.
+        send(Upload(kind: .end, body: body)) { _ in }
+    }
+
+    /// Sends, and keeps the request for the next flush when it did not get through.
+    private func deliver(_ upload: Upload) {
+        send(upload) { [weak self] outcome in
+            guard outcome == .retryLater, let self else { return }
+            self.queue.async {
+                self.unsent.append(upload)
+                if self.unsent.count > Self.maxUnsent { self.unsent.removeFirst() }
             }
         }
+    }
+
+    private func log(_ message: @autoclosure () -> String) {
+        #if DEBUG
+        VxLogger.shared.debug("[VxSession] " + message())
+        #endif
+    }
+
+    private static let sendToBackend: Send = { upload, completion in
+        VxNetworkManager().sendSession(upload, completion: completion)
     }
 }
