@@ -35,4 +35,18 @@ final class RouterTests: XCTestCase {
         // Cancel without any active task should not crash
         router.cancel()
     }
+
+    /// `VxNetworkManager().send…` keeps no reference to its router.
+    func testARequestOutlivesItsRouter() {
+        defer { StubURLProtocol.reset() }
+        let answered = expectation(description: "answered after a retry")
+        do {
+            let router = Router<VxHubApi>(session: StubURLProtocol.session(.fail(.networkConnectionLost), .http(200, "{}")))
+            router.request(.getAppStoreVersion) { _, response, _ in
+                XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+                answered.fulfill()
+            }
+        }
+        wait(for: [answered], timeout: 5)
+    }
 }

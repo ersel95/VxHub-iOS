@@ -642,33 +642,15 @@ public class VxNetworkManager : @unchecked Sendable {
 
     // MARK: - Session Analytics
 
-    func sendSessionEvents(body: [String: Any], completion: @escaping @Sendable (String?) -> Void) {
-        router.request(.sessionEvents(body: body)) { data, response, error in
-            if let error {
-                completion(error.localizedDescription)
-                return
-            }
-            completion(nil)
+    func sendSession(_ upload: VxSessionTracker.Upload, completion: @escaping @Sendable (VxSessionTracker.Outcome) -> Void) {
+        let route: VxHubApi
+        switch upload.kind {
+        case .start: route = .sessionStart(body: upload.body)
+        case .events: route = .sessionEvents(body: upload.body)
+        case .end: route = .sessionEnd(body: upload.body)
         }
-    }
-
-    func sendSessionStart(body: [String: Any], completion: @escaping @Sendable (String?) -> Void) {
-        router.request(.sessionStart(body: body)) { data, response, error in
-            if let error {
-                completion(error.localizedDescription)
-                return
-            }
-            completion(nil)
-        }
-    }
-
-    func sendSessionEnd(body: [String: Any], completion: @escaping @Sendable (String?) -> Void) {
-        router.request(.sessionEnd(body: body)) { data, response, error in
-            if let error {
-                completion(error.localizedDescription)
-                return
-            }
-            completion(nil)
+        router.request(route) { _, response, error in
+            completion(VxSessionTracker.Outcome(status: (response as? HTTPURLResponse)?.statusCode, error: error))
         }
     }
 
