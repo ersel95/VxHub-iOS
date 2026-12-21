@@ -16,6 +16,8 @@ final class VxLastKnownStateStore: @unchecked Sendable {
         var isPremium: Bool?
         var balance: Int?
         var remoteConfig: [String: Any]?
+        /// App version and language of the last launch the server let in; nil after a ban or a forced update.
+        var launchStamp: String?
     }
 
     /// A suite of its own, so the app's standard defaults stay untouched.
@@ -37,7 +39,8 @@ final class VxLastKnownStateStore: @unchecked Sendable {
                 isPremium: defaults.object(forKey: key(.isPremium)) as? Bool,
                 balance: defaults.object(forKey: key(.balance)) as? Int,
                 remoteConfig: defaults.data(forKey: key(.remoteConfig))
-                    .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+                    .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] },
+                launchStamp: defaults.string(forKey: key(.launchStamp))
             )
         }
     }
@@ -49,6 +52,13 @@ final class VxLastKnownStateStore: @unchecked Sendable {
     /// Takes the already encoded config (see `encode(remoteConfig:)`), so callers can
     /// encode outside their own locks.
     func save(remoteConfigData data: Data) { write(data, for: .remoteConfig) }
+
+    func save(launchStamp: String) { write(launchStamp, for: .launchStamp) }
+
+    func clearLaunchStamp() {
+        let key = key(.launchStamp)
+        queue.async { self.defaults.removeObject(forKey: key) }
+    }
 
     func clear() {
         queue.async {
@@ -72,7 +82,7 @@ final class VxLastKnownStateStore: @unchecked Sendable {
     // MARK: - Private
 
     private enum Field: String, CaseIterable {
-        case isPremium, balance, remoteConfig
+        case isPremium, balance, remoteConfig, launchStamp
     }
 
     private func key(_ field: Field) -> String {
