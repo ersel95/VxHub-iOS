@@ -35,7 +35,8 @@ final class VxFastLaunchTests: XCTestCase {
     /// One process of the app: reads the disk, then runs a cold start that ends in `outcome`.
     @discardableResult
     private func launch(stamp: String = "1.0 (1) en", ending outcome: VxColdStartState?,
-                        during body: (VxHub) -> Void = { _ in }) -> (delegate: LaunchDelegate, hub: VxHub) {
+                        during body: (VxHub) -> Void = { _ in })
+        -> (delegate: LaunchDelegate, hub: VxHub, store: VxLastKnownStateStore) {
         let store = VxLastKnownStateStore(hubId: "hub", environment: .prod, defaults: defaults)
         let hub = VxHub()
         let delegate = LaunchDelegate()
@@ -51,7 +52,7 @@ final class VxFastLaunchTests: XCTestCase {
         if outcome == .succeeded { hub.rememberLaunch(translations: nil) }
         if let outcome { hub.finishColdStart(outcome) }
         store.flush()
-        return (delegate, hub)
+        return (delegate, hub, store)
     }
 
     func testFirstLaunchWaitsForTheServer() {
@@ -117,6 +118,8 @@ final class VxFastLaunchTests: XCTestCase {
         let running = launch(ending: .succeeded)
         running.hub.configureRegisterResponse(banned, [:])
         running.hub.rememberLaunch(translations: nil) // start(restoreTransactions: true) goes on to the assets
+        // The next launch reads through a store, and a queue, of its own: it does not wait for this one's writes.
+        running.store.flush()
         XCTAssertEqual(launch(ending: nil).delegate.restored, 0)
     }
 
