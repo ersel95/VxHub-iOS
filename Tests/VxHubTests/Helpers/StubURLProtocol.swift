@@ -10,6 +10,7 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var answers: [String: [Answer]] = [:]
     nonisolated(unsafe) private static var counts: [String: Int] = [:]
+    nonisolated(unsafe) private static var timeouts: [String: TimeInterval] = [:]
     nonisolated(unsafe) private static var catchAll: [Answer]?
 
     /// A URL of its own per call, so tests do not share answers or the SDK's "already downloaded" mark.
@@ -21,6 +22,10 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
 
     static func requests(to url: String) -> Int {
         lock.withLock { counts[url] ?? 0 }
+    }
+
+    static func timeout(of url: String) -> TimeInterval? {
+        lock.withLock { timeouts[url] }
     }
 
     /// A session whose every request gets these answers, whatever the URL.
@@ -42,6 +47,7 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
         let answer: Answer = Self.lock.withLock {
             let key = url.absoluteString
             Self.counts[key, default: 0] += 1
+            Self.timeouts[key] = request.timeoutInterval
             if Self.answers[key] != nil {
                 return Self.answers[key]!.count > 1 ? Self.answers[key]!.removeFirst() : Self.answers[key]![0]
             }

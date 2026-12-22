@@ -53,6 +53,14 @@ final class VxDownloaderTests: XCTestCase {
         XCTAssertEqual("Greeting".localize(), "Selam")
     }
 
+    func testTheLaunchDoesNotWaitAMinuteForASilentNetwork() async throws {
+        let callback = StubURLProtocol.url(.http(200, "{}")), async = StubURLProtocol.url(.http(200, "{}"))
+        _ = download(callback)
+        try await VxDownloader().downloadLocalizables(from: async)
+        XCTAssertEqual(StubURLProtocol.timeout(of: callback), 10)
+        XCTAssertEqual(StubURLProtocol.timeout(of: async), 10)
+    }
+
     /// `try await initialize` fails when this throws: a missing translation must not stop the launch.
     func testAsyncAnErrorAnswerNeitherThrowsNorIsKept() async throws {
         let url = StubURLProtocol.url(.http(503, #"{"statusCode":503}"#), .http(200, #"{"Greeting":"Selam"}"#))
