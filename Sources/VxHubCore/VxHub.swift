@@ -17,9 +17,20 @@ import CloudKit
 
 public protocol VxHubDelegate: AnyObject {
     // Core methods (required)
+    /// Products, translations and the server's answer are in place.
     func vxHubDidInitialize()
     func vxHubDidStart()
     func vxHubDidFailWithError(error: String?)
+
+    /**
+     An earlier launch of this app version, in this language, was let in by the server: premium, balance, remote config and
+     translations are already the last known ones, so the app can open now instead of waiting for the network.
+
+     Comes at most once per process, before any network answer. `vxHubDidInitialize`, a ban, a forced update or
+     a failure still follows and must be handled after the app opened. Until `vxHubDidInitialize`,
+     `revenueCatProducts` is empty and `deviceInfo` is nil. Not called on a first launch.
+     */
+    func vxHubDidRestoreLastKnownState()
 
     // Optional SDK-specific methods
     func onConversionDataSuccess(_ conversionInfo: [AnyHashable: Any])
@@ -45,6 +56,7 @@ public protocol VxHubDelegate: AnyObject {
 
 // Default implementations for optional methods
 public extension VxHubDelegate {
+    func vxHubDidRestoreLastKnownState() {}
     func onConversionDataSuccess(_ conversionInfo: [AnyHashable: Any]) {}
     func onConversionDataFail(_ error: Error) {}
     func oneSignalDidReceiveNotification(_ info: [String: Any]) {}
@@ -84,6 +96,11 @@ final public class VxHub : NSObject, @unchecked Sendable{
 
     // Offline start: last-known state on disk, and a cold start that can be retried.
     private var _lastKnownStateStore: VxLastKnownStateStore?
+    /// What this launch must match for the next one to open without waiting: see `currentLaunchStamp`.
+    private var _launchStamp: String?
+    /// The disk holds what a launch with the same stamp left.
+    private var _hasLastKnownLaunch = false
+    private var _didAnnounceLastKnownState = false
     private var _coldStartState: VxColdStartState = .notStarted
     private var _coldStartWaiters: [@Sendable (VxColdStartState) -> Void] = []
     /// nil until the current reachability monitor reported once, so its first report is not a "reconnect".
@@ -1655,6 +1672,10 @@ internal extension VxHub {
                                        thirdPartyInfos: response.thirdParty,
                                        support: response.support,
                                        social: response.social)
+        if response.device?.banStatus == true {
+            // `start()` does not look at the ban, but the next launch must.
+            stateQueue.sync { _lastKnownStateStore }?.clearLaunchStamp()
+        }
         VxFirebasePushCoordinator.shared.retry()
         self.remoteConfig = remoteConfig
         self.isPremium = deviceInfo?.deviceProfile?.premiumStatus == true
@@ -1671,20 +1692,60 @@ internal extension VxHub {
     /// backend already answered in this process — loads what it holds. Runs before any
     /// network call, so offline `isPremium` / `balance` are the last known values
     /// rather than false / 0.
-    func restoreLastKnownState(from store: VxLastKnownStateStore) {
+    func restoreLastKnownState(from store: VxLastKnownStateStore, launchStamp: String = VxHub.currentLaunchStamp) {
         let snapshot = store.load()
         let restored: Bool = stateQueue.sync {
             _lastKnownStateStore = store
+            _launchStamp = launchStamp
             // A register answer in this process is newer than anything on disk.
             guard _deviceInfo == nil else { return false }
             if let isPremium = snapshot.isPremium { _isPremium = isPremium }
             if let balance = snapshot.balance { _balance = balance }
             if let remoteConfig = snapshot.remoteConfig { _remoteConfig = remoteConfig }
+            _hasLastKnownLaunch = snapshot.launchStamp == launchStamp
             return snapshot.isPremium != nil || snapshot.balance != nil || snapshot.remoteConfig != nil
         }
         guard restored else { return }
         VxLogger.shared.info("Restored last-known state: premium=\(snapshot.isPremium.map(String.init) ?? "-"), balance=\(snapshot.balance.map(String.init) ?? "-")")
         NotificationCenter.default.post(name: .vxHubStateDidChange, object: nil)
+    }
+
+    /// App version, build and language. Another version may need config keys or strings the stored ones lack, and
+    /// the stored strings are of one language, so a change of either waits for the server once.
+    static var currentLaunchStamp: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? ""
+        let build = info?["CFBundleVersion"] as? String ?? ""
+        return "\(version) (\(build)) \(VxHub.shared.preferredLanguage ?? "")"
+    }
+
+    /// The server let this launch in and its strings are here, so the next one can open without waiting. Products
+    /// are not needed for that, and they can take longer than people wait.
+    func rememberLaunch(translations urlString: String?) {
+        if let urlString, !urlString.isEmpty, !UserDefaults.VxHub_downloadedUrls.contains(urlString) { return }
+        stateQueue.sync {
+            guard let _launchStamp, _deviceInfo?.deviceProfile?.banStatus != true else { return }
+            _lastKnownStateStore?.save(launchStamp: _launchStamp)
+        }
+    }
+
+    /// Tells the app, once, that it can open with what an earlier launch left. Runs before the first request.
+    func announceLastKnownState() {
+        let announce: Bool = stateQueue.sync {
+            guard _hasLastKnownLaunch, !_didAnnounceLastKnownState else { return false }
+            _didAnnounceLastKnownState = true
+            return true
+        }
+        guard announce else { return }
+        VxLogger.shared.info("The app can open with the last known state")
+        (config?.responseQueue ?? .main).async { [weak self] in
+            self?.delegate?.vxHubDidRestoreLastKnownState()
+        }
+    }
+
+    /// False when the stored strings fit this launch: a newer file then arrives behind the open app.
+    var waitsForTranslations: Bool {
+        !stateQueue.sync { _hasLastKnownLaunch } || UserDefaults.VxHub_localizeFile.isEmpty
     }
 
     // MARK: - Cold start state
@@ -1709,6 +1770,10 @@ internal extension VxHub {
     func finishColdStart(_ state: VxColdStartState) {
         let (waiters, retryOnce): ([@Sendable (VxColdStartState) -> Void], Bool) = stateQueue.sync {
             _coldStartState = state
+            switch state {
+            case .banned, .forceUpdateRequired: _lastKnownStateStore?.clearLaunchStamp()
+            case .notStarted, .running, .failed, .succeeded: break
+            }
             let waiters = _coldStartWaiters
             _coldStartWaiters = []
             let retryOnce = state == .failed && _reconnectedDuringColdStart
@@ -1843,6 +1908,7 @@ private extension VxHub {
                     didFinishLaunching: launchOptions)
             }
             #endif
+            self.announceLastKnownState()
             self.registerForColdStart(isRetry: false)
         }
     }
@@ -1857,6 +1923,7 @@ private extension VxHub {
 
             self.setupReachability()
             VxLogger.shared.setLogLevel(config?.logLevel ?? .verbose)
+            self.announceLastKnownState()
             self.registerForColdStart(isRetry: false)
         }
     }
@@ -2015,12 +2082,12 @@ private extension VxHub {
     
     private func downloadExternalAssets(from response: DeviceRegisterResponse?, completion: (() -> Void)? = nil) {
         let assetGroup = DispatchGroup()
-        assetGroup.enter()
-        downloadManager.downloadLocalizables(from: response?.config?.localizationUrl) { error in
-            defer { assetGroup.leave() }
-            self.config?.responseQueue.async { [weak self] in
-                guard self != nil else { return }
-            }
+        let waitsForTranslations = self.waitsForTranslations
+        if waitsForTranslations { assetGroup.enter() }
+        let translations = response?.config?.localizationUrl
+        downloadManager.downloadLocalizables(from: translations) { _ in
+            self.rememberLaunch(translations: translations)
+            if waitsForTranslations { assetGroup.leave() }
         }
 
         if isFirstLaunch {
@@ -2715,6 +2782,7 @@ private extension VxHub {
         }
         #endif
 
+        announceLastKnownState()
         let networkManager = VxNetworkManager()
         let (response, _) = try await networkManager.registerDevice()
 
@@ -2750,6 +2818,7 @@ private extension VxHub {
         self.setupReachability()
         VxLogger.shared.setLogLevel(config?.logLevel ?? .verbose)
 
+        announceLastKnownState()
         let networkManager = VxNetworkManager()
         let (response, _) = try await networkManager.registerDevice()
 
@@ -2806,10 +2875,18 @@ private extension VxHub {
     }
 
     func downloadExternalAssetsAsync(from response: DeviceRegisterResponse?) async throws {
+        let translations = response?.config?.localizationUrl
         try await withThrowingTaskGroup(of: Void.self) { group in
             // Download localizables
-            group.addTask {
-                try await self.downloadManager.downloadLocalizables(from: response?.config?.localizationUrl)
+            if waitsForTranslations {
+                group.addTask {
+                    try await self.downloadManager.downloadLocalizables(from: translations)
+                    self.rememberLaunch(translations: translations)
+                }
+            } else {
+                downloadManager.downloadLocalizables(from: translations) { _ in
+                    self.rememberLaunch(translations: translations)
+                }
             }
 
             // Download Google Service Info Plist (only first launch)
