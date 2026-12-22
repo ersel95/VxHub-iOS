@@ -9,6 +9,9 @@ import Foundation
 
 public struct VxDownloader {
     public init() {}
+
+    /// The launch waits for its two small files; a silent network must not hold it for the default 60 s.
+    static let launchFileTimeout: TimeInterval = 10
     
     /// Downloads data from a URL and handles it generically using a custom processing block.
     /// - Parameters:
@@ -21,12 +24,21 @@ public struct VxDownloader {
         process: @escaping @Sendable (Data) throws -> T,
         completion: @escaping @Sendable (T?, Error?) -> Void
     ) {
+        download(from: urlString, timeout: nil, process: process, completion: completion)
+    }
+
+    private func download<T>(
+        from urlString: String?,
+        timeout: TimeInterval?,
+        process: @escaping @Sendable (Data) throws -> T,
+        completion: @escaping @Sendable (T?, Error?) -> Void
+    ) {
         guard let urlString = urlString, let url = URL(string: urlString) else {
             completion(nil, URLError(.badURL))
             return
         }
         
-        download(from: url) { data, error, success in
+        download(from: url, timeout: timeout) { data, error, success in
             if let error = error {
                 VxLogger.shared.warning("Download failed for URL \(url) with error: \(error)")
                 completion(nil, error)
@@ -102,7 +114,7 @@ public struct VxDownloader {
     internal func downloadGoogleServiceInfoPlist(from urlString: String?, completion: @escaping @Sendable (URL?, Error?) -> Void) {
         let fileName = "GoogleService-Info.plist"
         
-        download(from: urlString) { data in
+        download(from: urlString, timeout: Self.launchFileTimeout) { data in
             let manager = VxFileManager()
             manager.save(data, type: .thirdPartyDir, fileName: fileName, overwrite: true) { _ in }
             let savedFileURL = manager.vxHubDirectoryURL(for: .thirdPartyDir).appendingPathComponent(fileName)
@@ -126,7 +138,7 @@ public struct VxDownloader {
             completion(nil)
             return
         }
-        download(from: urlString) { data in
+        download(from: urlString, timeout: Self.launchFileTimeout) { data in
             try VxLocalizer.shared.parseToUserDefaults(data)
         } completion: { _, error in
             if let error {
@@ -154,7 +166,7 @@ public struct VxDownloader {
     }
 
     /// General download method that fetches data from a URL.
-    private func download(from url: URL, completion: @escaping @Sendable (Data?, Error?, Bool?) -> Void) {
+    private func download(from url: URL, timeout: TimeInterval?, completion: @escaping @Sendable (Data?, Error?, Bool?) -> Void) {
         guard !fileExistsOnDisk(for: url) else {
             completion(nil, nil, true)
             return
@@ -166,7 +178,7 @@ public struct VxDownloader {
         }
 
         VxLogger.shared.log("Downloading \(url)", level: .info)
-        let task = URLSession.shared.downloadTask(with: url) { tempLocalUrl, response, error in
+        let task = URLSession.shared.downloadTask(with: Self.request(url, timeout: timeout)) { tempLocalUrl, response, error in
             if let error = error {
                 DispatchQueue.main.async { completion(nil, error, false) }
                 return
@@ -188,6 +200,12 @@ public struct VxDownloader {
         task.resume()
     }
 
+    private static func request(_ url: URL, timeout: TimeInterval?) -> URLRequest {
+        var request = URLRequest(url: url)
+        if let timeout { request.timeoutInterval = timeout }
+        return request
+    }
+
     /// An error answer has a body too. Kept as the file, it would stay until the URL changes.
     private static func isSuccess(_ response: URLResponse?) -> Bool {
         guard let http = response as? HTTPURLResponse else { return true }
@@ -201,7 +219,7 @@ public struct VxDownloader {
     // MARK: - Async Methods
 
     /// Downloads data from a URL. Returns nil if already cached; throws `.badServerResponse` for an error answer.
-    private func download(from url: URL) async throws -> Data? {
+    private func download(from url: URL, timeout: TimeInterval? = nil) async throws -> Data? {
         guard !fileExistsOnDisk(for: url) else {
             return nil // already cached on disk
         }
@@ -211,7 +229,7 @@ public struct VxDownloader {
         }
 
         VxLogger.shared.log("Downloading \(url)", level: .info)
-        let (tempLocalUrl, response) = try await URLSession.shared.download(from: url)
+        let (tempLocalUrl, response) = try await URLSession.shared.download(for: Self.request(url, timeout: timeout))
         guard Self.isSuccess(response) else { throw URLError(.badServerResponse) }
         let data = try Data(contentsOf: tempLocalUrl)
         return data
@@ -265,7 +283,7 @@ public struct VxDownloader {
 
         let data: Data?
         do {
-            data = try await download(from: url)
+            data = try await download(from: url, timeout: Self.launchFileTimeout)
         } catch let error as URLError where error.code == .badServerResponse {
             // `try await initialize` fails when this throws; the launch goes on without the file.
             VxLogger.shared.error("Could not download \(fileName) from \(urlString): \(error.localizedDescription)")
@@ -293,7 +311,7 @@ public struct VxDownloader {
         }
 
         do {
-            if let data = try await download(from: url) {
+            if let data = try await download(from: url, timeout: Self.launchFileTimeout) {
                 try VxLocalizer.shared.parseToUserDefaults(data)
             }
         } catch where (error as? URLError)?.code == .badServerResponse || Self.isUnreadable(error) {
