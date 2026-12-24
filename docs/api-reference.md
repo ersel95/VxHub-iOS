@@ -1,6 +1,7 @@
 # VxHub iOS SDK — API Reference
 
-Complete reference for all public properties, methods, and types.
+Complete reference for all public properties, methods, and types of the branch `light-mode-no-purchases`: no
+purchase, paywall, store or tracking API.
 
 ## Properties
 
@@ -11,9 +12,8 @@ Complete reference for all public properties, methods, and types.
 | `deviceInfo` | `VxDeviceInfo?` | Server response: device profile, app config, 3rd party info |
 | `deviceConfig` | `VxDeviceConfig?` | Local device info (OS, model, UDID) |
 | `remoteConfig` | `[String: Any]` | Remote config dictionary from backend |
-| `isPremium` | `Bool` | Current subscription status (synced at init & purchase). Restored from disk at `initialize`, so an offline launch keeps the last-known value |
+| `isPremium` | `Bool` | What the server says (a promo code or the panel can grant it). Restored from disk at `initialize`, so an offline launch keeps the last-known value |
 | `balance` | `Int` | User's coin balance. Restored from disk at `initialize`, like `isPremium` and `remoteConfig` |
-| `revenueCatProducts` | `[VxStoreProduct]` | Available products (populated after init) |
 | `isConnectedToInternet` | `Bool` | Network connectivity status |
 | `currentConnectionType` | `String` | "WiFi", "Cellular", or "No Connection" |
 | `preferredLanguage` | `String?` | Current language code (e.g. "en") |
@@ -31,26 +31,6 @@ Complete reference for all public properties, methods, and types.
 | `initialize(config:delegate:launchOptions:application:)` async | `VxHubInitResult` | Async cold start |
 | `start(restoreTransactions:)` async | `Bool` | Async warm start |
 
-## Methods — Purchases
-
-| Method | Returns | Description |
-|--------|---------|-------------|
-| `purchase(_ product: StoreProduct, completion:)` | `Void` | Purchase a product |
-| `purchase(_ product: StoreProduct)` async | `Bool` | Async purchase |
-| `restorePurchases(completion:)` | `Void` | Restore purchases. Callback: `(hasSubscription, hasNonConsumable, error?)` |
-| `restorePurchases()` async | `(Bool, Bool, String?)` | Async restore |
-| `getRevenueCatPremiumState(completion:)` | `Void` | Live premium check from RevenueCat |
-| `getRevenueCatPremiumState()` async | `Bool` | Async live premium check |
-| `saveNonConsumablePurchase(productIdentifier:)` | `Void` | Persist non-consumable purchase in keychain |
-| `getProducts()` | `Void` | Fetch products from network (internal use) |
-
-## Methods — Paywall
-
-| Method | Returns | Description |
-|--------|---------|-------------|
-| `showMainPaywall(from:configuration:presentationStyle:completion:onRestoreStateChange:onReedemCodeButtonTapped:)` | `Void` | Show paywall. `completion: (Bool, String?) -> Void` — (didPurchase, productIdentifier) |
-| `showPromoOffer(from:productIdentifier:productToCompareIdentifier:presentationStyle:type:completion:)` | `Void` | Show promo offer paywall |
-
 ## Methods — Authentication
 
 | Method | Returns | Description |
@@ -59,8 +39,8 @@ Complete reference for all public properties, methods, and types.
 | `signInWithGoogle(presenting:)` async | `Bool` | Async Google Sign-In |
 | `signInWithApple(presenting:completion:)` | `Void` | Apple Sign-In. Callback: `(Bool?, Error?)` |
 | `signInWithApple(presenting:)` async | `Bool` | Async Apple Sign-In |
-| `handleLogout(completion:)` | `Void` | Logout from all services. Callback: `(CustomerInfo?, Bool)` |
-| `handleLogout()` async | `(CustomerInfo?, Bool)` | Async logout |
+| `handleLogout(completion:)` | `Void` | Logout from all services. Callback: `(Never?, Bool)`; the first value is always nil |
+| `handleLogout()` async | `(Never?, Bool)` | Async logout |
 | `deleteAccount(completion:)` | `Void` | Delete account. Callback: `(Bool, String?)` |
 | `deleteAccount()` async | `(Bool, String?)` | Async delete account |
 
@@ -119,7 +99,7 @@ Complete reference for all public properties, methods, and types.
 | Method | Returns | Description |
 |--------|---------|-------------|
 | `logAmplitudeEvent(eventName:properties:)` | `Void` | Log Amplitude event |
-| `logAppsFlyerEvent(eventName:values:)` | `Void` | Log AppsFlyer event |
+| `logAppsFlyerEvent(eventName:values:)` | `Void` | Does nothing here: no AppsFlyer module |
 | `getVariantPayload(for:)` | `[String: Any]?` | Get A/B test variant payload |
 
 ## Methods — Utility
@@ -133,8 +113,8 @@ Complete reference for all public properties, methods, and types.
 | `changePreferredLanguage(to:completion:)` | `Void` | Change language, re-download localizables |
 | `changePreferredLanguage(to:)` async | `Bool` | Async change language |
 | `showBanner(_:type:font:buttonLabel:action:)` | `Void` | Show in-app notification banner |
-| `requestAttPerm()` | `Void` | Request ATT permission |
-| `getIDFA()` | `String?` | Get IDFA if permitted |
+| `requestAttPerm()` | `Void` | Deprecated, does nothing: this variant does not track |
+| `getIDFA()` | `String?` | Always nil |
 | `isSimulator()` | `Bool` | Check if running on simulator |
 | `configureDeviceInset()` | `Void` | Calculate device bottom safe area |
 | `setupReachability()` | `Void` | Start network monitoring |
@@ -176,12 +156,12 @@ public struct VxHubConfig {
         environment: VxHubEnvironment = .prod,    // .prod | .stage
         appLifecycle: VxHubAppLifecycle = .appDelegate, // .appDelegate | .sceneDelegate
         responseQueue: DispatchQueue = .main,
-        requestAtt: Bool = false,
+        requestAtt: Bool = false,                 // ignored: never asks
         googlePlistFileName: String = "GoogleService-Info",
         logLevel: LogLevel = .verbose              // .verbose | .debug | .info | .warning | .error
     )
 
-    // Convenience init — prod defaults with ATT enabled
+    // Convenience init — prod defaults
     public init(hubId: String)
 }
 ```
@@ -201,9 +181,6 @@ public struct VxHubConfig {
     @objc optional func oneSignalDidReceiveNotification(_ info: [String: Any])
     @objc optional func vxHubDidReceiveForceUpdate()
     @objc optional func vxHubDidReceiveBanned()
-    @objc optional func onPurchaseComplete(didSucceed: Bool, error: String?)
-    @objc optional func onRestorePurchases(didSucceed: Bool, error: String?)
-    @objc optional func onFetchProducts(products: [StoreProduct]?, error: String?)
     @objc optional func vxHubDidChangeNetworkStatus(isConnected: Bool, connectionType: String)
 }
 ```
@@ -227,55 +204,9 @@ public enum VxHubError: Error, Sendable, LocalizedError {
     case noData
     case decodingFailed(underlying: Error)
     case invalidURL(String)
-    case purchaseFailed(reason: String?)
     case signInFailed(provider: String, reason: String)
     case promoCodeInvalid(messages: [String])
     case unknown(String)
-}
-```
-
-### VxMainPaywallConfiguration
-
-```swift
-public struct VxMainPaywallConfiguration: @unchecked Sendable {
-    public init(
-        paywallType: Int,                                   // VxMainPaywallTypes.v1.rawValue or .v2
-        font: VxFont = .rounded,
-        appLogoImageName: String,                           // asset catalog name
-        appNameImageName: String?,                          // optional app name image
-        descriptionFont: VxFont,
-        descriptionItems: [(image: String, text: String)],  // feature list
-        mainButtonColor: UIColor = .purple,
-        backgroundColor: UIColor = .white,
-        backgroundImageName: String? = nil,
-        videoBundleName: String? = nil,                     // bundle video name
-        videoHeightMultiplier: CGFloat = 0.72,
-        showGradientVideoBackground: Bool = false,
-        isLightMode: Bool = true,
-        textColor: UIColor? = nil,                          // defaults based on isLightMode
-        analyticsEvents: [AnalyticEvents]? = nil,           // [.select, .purchased]
-        dismissButtonColor: UIColor? = nil,
-        isCloseButtonEnabled: Bool = false,
-        closeButtonColor: UIColor = .blue
-    )
-}
-```
-
-### VxMainPaywallTypes
-
-```swift
-public enum VxMainPaywallTypes: Int {
-    case v1     // 0
-    case v2     // 1
-}
-```
-
-### VxPaywallPresentationStyle
-
-```swift
-public enum VxPaywallPresentationStyle: Int {
-    case present  // 0 — modal presentation
-    case push     // 1 — navigation push
 }
 ```
 
@@ -320,29 +251,6 @@ public struct VxSupportConfiguration: @unchecked Sendable {
     // Pass VxSupportConfiguration() for default theme.
     // ticketSheet… and detail…TicketDateColor have no effect since the category sheet is gone;
     // they remain so that existing calls compile.
-}
-```
-
-### VxStoreProduct
-
-```swift
-public struct VxStoreProduct {
-    public let storeProduct: StoreProduct          // RevenueCat StoreProduct
-    public let isDiscountOrTrialEligible: Bool     // trial/intro offer eligible
-    public let initialBonus: Int?                  // coins on first purchase
-    public let renewalBonus: Int?                  // coins on renewal
-    public let vxProductType: VxProductType?
-}
-```
-
-### VxProductType
-
-```swift
-public enum VxProductType: Int {
-    case consumable              // 0
-    case nonConsumable           // 1
-    case nonRenewalSubscription  // 2
-    case renewalSubscription     // 3
 }
 ```
 
@@ -443,13 +351,5 @@ public enum VxConnection: String {
     case unavailable    // "No Connection"
     case wifi           // "WiFi"
     case cellular       // "Cellular"
-}
-```
-
-### PromoOfferType
-
-```swift
-public enum PromoOfferType {
-    case v1
 }
 ```

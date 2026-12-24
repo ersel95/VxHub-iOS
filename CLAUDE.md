@@ -1,6 +1,33 @@
 # VxHub iOS SDK
 
-Server-driven iOS monetization & engagement SDK. Wraps 13+ services (RevenueCat, Amplitude, OneSignal, AppsFlyer, Firebase, Sentry, etc.) under a single API. All 3rd-party API keys come from the backend — the only key you need is `hubId`.
+Server-driven iOS engagement SDK. All 3rd-party API keys come from the backend — the only key you need is `hubId`.
+
+## This branch: `light-mode-no-purchases`
+
+`light-mode` for apps that sell nothing. Such an app should not carry a store SDK, an attribution SDK or the
+tracking frameworks: they cost size and launch time, and App Review asks what they are for.
+
+- **Gone:** RevenueCat, AppsFlyer, paywalls, store and promo offer screens, everything that buys or restores, the
+  ATT prompt and the advertising identifier.
+- **Firebase is optional:** its own product `VxHubFirebase` behind the package trait `Firebase`, off by default. The
+  core needs none of it; pushes go through APNs. A product without the trait would still make every app download
+  Firebase's packages.
+- **StoreKit** stays linked for one call, the review prompt in `requestReview()`.
+- [README.md](README.md) lists the API that is gone or does nothing. [INTEGRATION.md](INTEGRATION.md) is how to add it.
+
+**Merging `light-mode` into this branch** (never back):
+- Files deleted here and changed there: keep them deleted (`git rm`). They are `Sources/VxHubRevenueCat`,
+  `Sources/VxHubAppsFlyer`, `Sources/VxHubCore/{Paywalls,Purchases}`, `VxPurchaseProvider`, `VxPermissionManager`,
+  `PermissionConstants`, `VxGetProductsResponse`, the `VxPaywallView`/`VxStoreView`/`VxPromoOfferView` wrappers,
+  `Media.xcassets/paywall`, their tests and `Package.resolved`.
+- Drop new code that uses `purchaseProvider`, products or ATT; the compiler finds it.
+- New files in `Sources/VxHubFirebase` that import Firebase go inside `#if Firebase`. The normal build skips them:
+  `swift build --traits Firebase` compiles them (delete the `Package.resolved` it writes).
+- `VxStartWithoutStoreTests` must pass: a cold start without the keys, and the `device/register` body.
+- `device/register` still sends `idfa`, `appsflyer_id` and (without Firebase) `firebase_id` as `""`.
+
+Hooks for modules that light mode does not build either (Amplitude, OneSignal, AppsFlyer events, Sentry, …) are
+left as they are there: without a provider they do nothing.
 
 - **Platform:** iOS 16+, Swift 6.0, Swift Package Manager
 - **SPM URL:** `https://github.com/ersel95/VxHub-iOS.git`
@@ -36,7 +63,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 }
 
 extension AppDelegate: VxHubDelegate {
-    func vxHubDidInitialize() { /* SDK ready — products, localization, config loaded */ }
+    func vxHubDidInitialize() { /* SDK ready — localization, config loaded */ }
     func vxHubDidStart() { }
     func vxHubDidFailWithError(error: String?) { print("VxHub error: \(error ?? "unknown")") }
 }
@@ -66,10 +93,6 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 ## Info.plist Requirements
 
 ```xml
-<!-- ATT (required if requestAtt: true) -->
-<key>NSUserTrackingUsageDescription</key>
-<string>We use this to provide personalized ads</string>
-
 <!-- Google Sign-In URL Scheme (REVERSED_CLIENT_ID from GoogleService-Info.plist) -->
 <key>CFBundleURLTypes</key>
 <array>
@@ -105,25 +128,14 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 - `async start(restoreTransactions:) -> Bool` — async warm start
 
 ### Properties
-- `isPremium: Bool` — current subscription status
+- `isPremium: Bool` — what the server says (a promo code or the panel can grant it)
 - `balance: Int` — user coin balance
-- `revenueCatProducts: [VxStoreProduct]` — available products (populated after init)
 - `deviceInfo: VxDeviceInfo?` — server response data
 - `remoteConfig: [String: Any]` — remote config dictionary
 - `isConnectedToInternet: Bool` — network status
 - `preferredLanguage: String?` — current language code
 - `supportedLanguages: [String]` — backend-defined languages
 - `appStoreId: String` — App Store ID from backend
-
-### Purchases
-- `purchase(_ product: StoreProduct, completion:)` — buy a product
-- `restorePurchases(completion:)` — restore purchases
-- `getRevenueCatPremiumState(completion:)` — check live premium status
-- `saveNonConsumablePurchase(productIdentifier:)` — persist non-consumable
-
-### Paywall & Promo
-- `showMainPaywall(from:configuration:presentationStyle:completion:onRestoreStateChange:onReedemCodeButtonTapped:)` — show paywall
-- `showPromoOffer(from:productIdentifier:productToCompareIdentifier:presentationStyle:type:completion:)` — show promo
 
 ### Authentication
 
@@ -174,7 +186,6 @@ retried. When a session genuinely cannot continue the SDK clears it and calls
 
 ### Analytics
 - `logAmplitudeEvent(eventName:properties:)` — log Amplitude event
-- `logAppsFlyerEvent(eventName:values:)` — log AppsFlyer event
 - `getVariantPayload(for:) -> [String: Any]?` — A/B test variant
 
 ### Media
@@ -192,7 +203,6 @@ retried. When a session genuinely cannot continue the SDK clears it and calls
 - `requestReview()` — smart App Store review prompt
 - `changePreferredLanguage(to:completion:)` — switch language
 - `showBanner(_:type:font:buttonLabel:action:)` — in-app notification banner
-- `requestAttPerm()` — trigger ATT dialog
 - `usePromoCode(_:completion:)` — validate promo code
 - `validateQrCode(token:completion:)` — QR login
 - `claimRetentionCoinGift(completion:)` / `markRetentionCoinAsGiven()` / `hasGivenRetentionCoin()`
@@ -201,26 +211,23 @@ retried. When a session genuinely cannot continue the SDK clears it and calls
 - `configureDeviceInset()`
 
 ## Key Types
-- `VxHubConfig` — SDK configuration (hubId, environment, logLevel, requestAtt)
+- `VxHubConfig` — SDK configuration (hubId, environment, logLevel)
 - `VxHubDelegate` — callback protocol (required: didInitialize, didStart, didFailWithError)
 - `VxHubInitResult` — async init result (.success, .banned, .forceUpdateRequired)
 - `VxHubError` — typed errors for async API
-- `VxMainPaywallConfiguration` — paywall UI config
 - `VxSupportConfiguration` — support UI theme (30+ color params, all with defaults)
-- `VxStoreProduct` — product with eligibility & bonus info
 - `VxBannerTypes` — .success, .error, .warning, .info, .debug
 - `VxFont` — .rounded, .system(name), .custom(name)
 
 ## Important Notes
-- **Server-driven:** No hardcoded API keys. Backend returns RevenueCat, Amplitude, OneSignal, AppsFlyer, Firebase, Sentry keys based on `hubId`.
+- **Server-driven:** No hardcoded API keys. The backend returns the keys based on `hubId`; one that is missing is not an error.
 - **Warm start required:** Call `VxHub.shared.start()` in `applicationDidBecomeActive` to re-register device.
-- **Products available after init:** `revenueCatProducts` is empty until `vxHubDidInitialize()` fires.
 - **Support chat code:** `Support/Chat/`: `VxSupportChatModel` (sending, polling, consent; tested against a fake `VxSupportService`), `VxSupportChatView` (SwiftUI), `VxSupportChatController`. New texts need a `defaultValue` and a row in the integration guide's table.
-- **Firebase push is part of `VxHub`** (`VxHubFirebase/VxFirebasePushProviderImpl`) and registers itself. It starts once the panel sent a Firebase file and the app called `setAPNsToken(_: Data)`. Messaging subclasses the app delegate; `VxAppDelegateForwarding` keeps a SwiftUI app's own notification methods working.
-- **UIKit-based UI:** Paywall and Support are UIKit ViewControllers. Use `UIViewControllerRepresentable` for SwiftUI.
-- **GoogleService-Info.plist:** Downloaded automatically from backend — do NOT bundle manually.
+- **Firebase push** (`VxHubFirebase/VxFirebasePushProviderImpl`, needs the trait) registers itself. It starts once the panel sent a Firebase file and the app called `setAPNsToken(_: Data)`. Messaging subclasses the app delegate; `VxAppDelegateForwarding` keeps a SwiftUI app's own notification methods working.
+- **UIKit-based UI:** Support is a UIKit ViewController. Use `VxSupportView` for SwiftUI.
+- **GoogleService-Info.plist:** With `VxHubFirebase`, downloaded automatically from backend — do NOT bundle manually.
 - **Offline start:** `isPremium`, `balance` and `remoteConfig` are restored from disk (per hub) at `initialize`, before any network call, so a subscriber who launches offline stays premium. Every later value overwrites them — a server answer of "not premium" clears premium.
-- **Fast launch (optional):** implement `vxHubDidRestoreLastKnownState()` to open the app before the network answers. It fires once per process, only when the server let in an earlier launch of the same app version and language (register answered, translations here, no ban or forced update). Premium, balance, remote config and translations are the last known ones; `revenueCatProducts` is empty and `deviceInfo` nil until `vxHubDidInitialize()`. A ban, a forced update or a failure can still arrive after the app opened: show those screens over it, and make paywalls wait for products.
+- **Fast launch (optional):** implement `vxHubDidRestoreLastKnownState()` to open the app before the network answers. It fires once per process, only when the server let in an earlier launch of the same app version and language (register answered, translations here, no ban or forced update). Premium, balance, remote config and translations are the last known ones; `deviceInfo` is nil until `vxHubDidInitialize()`. A ban, a forced update or a failure can still arrive after the app opened: show those screens over it.
 - **Translations do not hold a repeat launch:** with stored strings of the same version and language, a newer file is applied behind `vxHubDidInitialize()`. The two launch files time out after 10 s.
 - **Failed cold start is retried:** after `initialize` fails (no network), `start()` retries it, and so does the network coming back (once per offline→online switch). The retry ends like a normal cold start: `vxHubDidInitialize()` on success, `vxHubDidFailWithError` on failure. A successful cold start is never repeated, and attempts never overlap (a second `initialize` joins the running one).
 
@@ -269,7 +276,6 @@ class AppDelegate: NSObject, UIApplicationDelegate, VxHubDelegate {
 
 struct ContentView: View {
     @EnvironmentObject var hub: VxHubObserver
-    @State private var showPaywall = false
     @State private var showSupport = false
 
     var body: some View {
@@ -278,15 +284,7 @@ struct ContentView: View {
                 Text("Premium: \(hub.isPremium ? "Yes" : "No")")
                 Text("Balance: \(hub.balance)")
 
-                Button("Show Paywall") { showPaywall = true }
                 Button("Contact Support") { showSupport = true }
-            }
-            .fullScreenCover(isPresented: $showPaywall) {
-                VxPaywallView(
-                    configuration: VxMainPaywallConfiguration(),
-                    onPurchaseSuccess: { productId in showPaywall = false },
-                    onDismiss: { showPaywall = false }
-                )
             }
             .sheet(isPresented: $showSupport) {
                 VxSupportView(configuration: VxSupportConfiguration())
@@ -299,22 +297,6 @@ struct ContentView: View {
 ## SwiftUI Components
 
 VxHub provides UIViewControllerRepresentable wrappers so UIKit-based screens can be used seamlessly in SwiftUI:
-
-### VxPaywallView
-
-Wraps the paywall UIViewController for SwiftUI presentation.
-
-```swift
-VxPaywallView(
-    configuration: VxMainPaywallConfiguration(),
-    onPurchaseSuccess: { productId in
-        print("Purchased: \(productId)")
-    },
-    onDismiss: {
-        print("Paywall dismissed")
-    }
-)
-```
 
 ### VxAuthView
 
@@ -343,21 +325,6 @@ Wraps the support/contact-us UIViewController for SwiftUI presentation.
 VxSupportView(configuration: VxSupportConfiguration())
 ```
 
-### VxPromoOfferView
-
-Wraps the promo offer UIViewController for SwiftUI presentation.
-
-```swift
-VxPromoOfferView(
-    productIdentifier: "com.app.yearly",
-    productToCompareIdentifier: "com.app.monthly",
-    type: .discount,
-    completion: { success in
-        print("Promo result: \(success)")
-    }
-)
-```
-
 ### VxHubObserver
 
 An `ObservableObject` that publishes VxHub state changes for SwiftUI views. Inject it via `@EnvironmentObject` or `@StateObject`.
@@ -374,17 +341,13 @@ hub.balance     // Int
 
 1. **Warm start is required:** You MUST call `VxHub.shared.start()` in `applicationDidBecomeActive`. Forgetting this will cause the device to not re-register on foreground, leading to stale state.
 
-2. **Products are empty before init:** `VxHub.shared.revenueCatProducts` is an empty array until `vxHubDidInitialize()` fires. Do not attempt to show a paywall before initialization completes.
+2. **showContactUs uses the navigation it finds:** pushed inside a UINavigationController, otherwise presented modally. In SwiftUI, use `VxSupportView` instead.
 
-3. **showContactUs uses the navigation it finds:** pushed inside a UINavigationController, otherwise presented modally. In SwiftUI, use `VxSupportView` instead.
+3. **GoogleService-Info.plist is auto-downloaded** (with `VxHubFirebase`): Do NOT manually add GoogleService-Info.plist to your bundle -- VxHub downloads it from the backend during initialization.
 
-4. **GoogleService-Info.plist is auto-downloaded:** Do NOT manually add GoogleService-Info.plist to your bundle -- VxHub downloads it from the backend during initialization.
+4. **Scene lifecycle compatibility:** For SceneDelegate-based apps, call `VxHub.shared.start()` in `sceneDidBecomeActive(_:)` instead of `applicationDidBecomeActive(_:)`.
 
-5. **Scene lifecycle compatibility:** For SceneDelegate-based apps, call `VxHub.shared.start()` in `sceneDidBecomeActive(_:)` instead of `applicationDidBecomeActive(_:)`.
-
-6. **Thread safety:** All VxHub.shared properties are thread-safe. Completion handlers are always called on the main thread.
-
-7. **ATT permission timing:** If `requestAtt: true` in VxHubConfig, the ATT dialog appears during initialization. Ensure `NSUserTrackingUsageDescription` is in Info.plist.
+5. **Thread safety:** All VxHub.shared properties are thread-safe. Completion handlers are always called on the main thread.
 
 ## Error Handling
 
@@ -393,7 +356,6 @@ hub.balance     // Int
 The async API throws `VxHubError`, a typed error enum with cases such as:
 
 - `.signInFailed` — Google or Apple sign-in failed
-- `.purchaseFailed` — RevenueCat purchase did not complete
 - `.initializationFailed` — SDK cold start failed
 - `.networkError` — transport-level failure
 
@@ -411,11 +373,11 @@ do {
 The callback-based API uses a `(Bool, String?)` pattern -- `Bool` indicates success, and the optional `String` carries an error message on failure.
 
 ```swift
-VxHub.shared.purchase(product) { success, errorMessage in
+VxHub.shared.deleteAccount { success, errorMessage in
     if success {
-        // Purchase completed
+        // Account deleted
     } else {
-        print("Purchase failed: \(errorMessage ?? "unknown")")
+        print("Failed: \(errorMessage ?? "unknown")")
     }
 }
 ```
@@ -425,7 +387,6 @@ VxHub.shared.purchase(product) { success, errorMessage in
 - Network failures retry automatically (2 retries with 1-second delay for transport errors).
 - A cold start that failed is retried by the next `start()` and when connectivity returns (see Important Notes).
 - Silent failures: `downloadImage` / `downloadVideo` call their completion with an error if the URL is nil.
-- `showMainPaywall` completion returns `(false, nil)` if the user dismisses without purchasing.
 
 ## Testing Integration
 

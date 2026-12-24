@@ -1,13 +1,12 @@
 # VxHub iOS SDK — Integration Guide
 
-Complete integration guide with copy-paste ready code examples for every feature.
+Code examples for every feature. For what this branch leaves out and how to add it to an app, start with
+[INTEGRATION.md](../INTEGRATION.md). Section numbers follow `light-mode`; 6 and 7 (paywall, purchases) do not exist here.
 
 ## 1. Installation (SPM)
 
-1. In Xcode: **File → Add Package Dependencies**
-2. Enter URL: `https://github.com/ersel95/VxHub-iOS.git`
-3. Select **Up to Next Major Version**
-4. Add `VxHub` to your target
+In Xcode: **File → Add Package Dependencies**, URL `https://github.com/ersel95/VxHub-iOS.git`, **Branch**
+`light-mode-no-purchases`, product `VxHub`.
 
 ## 2. Info.plist Configuration
 
@@ -18,10 +17,6 @@ Add these entries to your app's `Info.plist`:
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <!-- App Tracking Transparency (required if requestAtt: true) -->
-    <key>NSUserTrackingUsageDescription</key>
-    <string>We use this identifier to show you personalized ads</string>
-
     <!-- Google Sign-In URL Scheme -->
     <key>CFBundleURLTypes</key>
     <array>
@@ -52,7 +47,7 @@ Add these entries to your app's `Info.plist`:
 </plist>
 ```
 
-> **Note:** `GoogleService-Info.plist` is downloaded automatically from the VxHub backend. Do NOT manually bundle it.
+> **Note:** With `VxHubFirebase`, `GoogleService-Info.plist` is downloaded automatically from the VxHub backend. Do NOT manually bundle it.
 
 ## 3. SwiftUI App (Recommended)
 
@@ -100,9 +95,8 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 
 extension AppDelegate: VxHubDelegate {
     func vxHubDidInitialize() {
-        // SDK fully ready — products loaded, config available
+        // SDK fully ready — config available
         print("Premium: \(VxHub.shared.isPremium)")
-        print("Products: \(VxHub.shared.revenueCatProducts.count)")
     }
 
     func vxHubDidStart() {
@@ -189,7 +183,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
                 )
                 switch result {
                 case .success:
-                    print("SDK initialized — \(VxHub.shared.revenueCatProducts.count) products")
+                    print("SDK initialized")
                 case .banned:
                     print("Device is banned")
                 case .forceUpdateRequired:
@@ -208,167 +202,6 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         }
     }
 }
-```
-
-## 6. Paywall
-
-### UIKit — Show Paywall
-
-```swift
-let config = VxMainPaywallConfiguration(
-    paywallType: VxMainPaywallTypes.v2.rawValue,
-    font: .rounded,
-    appLogoImageName: "app_logo",
-    appNameImageName: "app_name",
-    descriptionFont: .rounded,
-    descriptionItems: [
-        (image: "feature_icon_1", text: "Unlimited access"),
-        (image: "feature_icon_2", text: "Ad-free experience"),
-        (image: "feature_icon_3", text: "Premium features")
-    ],
-    mainButtonColor: .systemBlue,
-    backgroundColor: .black,
-    backgroundImageName: "paywall_bg",     // optional
-    videoBundleName: "intro_video",        // optional, from bundle
-    showGradientVideoBackground: true,
-    isLightMode: false,
-    textColor: .white,
-    analyticsEvents: [.select, .purchased],
-    isCloseButtonEnabled: true,
-    closeButtonColor: .white
-)
-
-VxHub.shared.showMainPaywall(
-    from: self,                            // UIViewController
-    configuration: config,
-    presentationStyle: VxPaywallPresentationStyle.present.rawValue,
-    completion: { didPurchase, productIdentifier in
-        if didPurchase {
-            print("Purchased: \(productIdentifier ?? "")")
-        }
-    },
-    onRestoreStateChange: { success in
-        print("Restore: \(success)")
-    },
-    onReedemCodeButtonTapped: {
-        // Show redeem code UI
-    }
-)
-```
-
-### SwiftUI — Paywall Wrapper
-
-```swift
-import SwiftUI
-import VxHub
-
-struct PaywallView: UIViewControllerRepresentable {
-    @Environment(\.dismiss) var dismiss
-
-    func makeUIViewController(context: Context) -> VxMainSubscriptionViewController {
-        let config = VxMainPaywallConfiguration(
-            paywallType: VxMainPaywallTypes.v2.rawValue,
-            appLogoImageName: "app_logo",
-            appNameImageName: nil,
-            descriptionFont: .rounded,
-            descriptionItems: [
-                (image: "icon1", text: "Feature 1"),
-                (image: "icon2", text: "Feature 2")
-            ],
-            mainButtonColor: .systemBlue,
-            backgroundColor: .black,
-            isLightMode: false,
-            isCloseButtonEnabled: true
-        )
-
-        let viewModel = VxMainSubscriptionViewModel(
-            configuration: config,
-            onPurchaseSuccess: { _ in },
-            onDismissWithoutPurchase: { },
-            onRestoreAction: { _ in },
-            onReedemCodaButtonTapped: { }
-        )
-
-        let controller = VxMainSubscriptionViewController(viewModel: viewModel)
-        controller.modalPresentationStyle = .overFullScreen
-        return controller
-    }
-
-    func updateUIViewController(_ vc: VxMainSubscriptionViewController, context: Context) { }
-}
-
-// Usage in SwiftUI:
-struct ContentView: View {
-    @State private var showPaywall = false
-
-    var body: some View {
-        Button("Show Paywall") { showPaywall = true }
-            .fullScreenCover(isPresented: $showPaywall) {
-                PaywallView()
-                    .edgesIgnoringSafeArea(.all)
-            }
-    }
-}
-```
-
-## 7. Purchases
-
-### List Products
-
-```swift
-// Products are available after vxHubDidInitialize()
-let products = VxHub.shared.revenueCatProducts
-
-for product in products {
-    print("\(product.storeProduct.localizedTitle) — \(product.storeProduct.localizedPriceString)")
-    print("  Type: \(product.vxProductType ?? .consumable)")
-    print("  Trial eligible: \(product.isDiscountOrTrialEligible)")
-    print("  Initial bonus: \(product.initialBonus ?? 0)")
-    print("  Renewal bonus: \(product.renewalBonus ?? 0)")
-}
-```
-
-### Purchase a Product
-
-```swift
-// Callback
-let product = VxHub.shared.revenueCatProducts.first!
-VxHub.shared.purchase(product.storeProduct) { success in
-    if success {
-        print("Purchased! Premium: \(VxHub.shared.isPremium)")
-    }
-}
-
-// Async
-let success = await VxHub.shared.purchase(product.storeProduct)
-```
-
-### Restore Purchases
-
-```swift
-// Callback
-VxHub.shared.restorePurchases { hasSubscription, hasNonConsumable, error in
-    if let error { print("Error: \(error)") }
-    print("Active sub: \(hasSubscription), Non-consumable: \(hasNonConsumable)")
-}
-
-// Async
-let (hasSub, hasNonConsumable, error) = try await VxHub.shared.restorePurchases()
-```
-
-### Check Premium State
-
-```swift
-// Local (synced at init)
-if VxHub.shared.isPremium { /* ... */ }
-
-// Live from RevenueCat
-VxHub.shared.getRevenueCatPremiumState { isPremium in
-    print("Live premium: \(isPremium)")
-}
-
-// Async
-let isPremium = await VxHub.shared.getRevenueCatPremiumState()
 ```
 
 ## 8. Authentication
@@ -424,13 +257,13 @@ do {
 ### Logout
 
 ```swift
-// Callback — logs out from RevenueCat, OneSignal, Amplitude, AppsFlyer
-VxHub.shared.handleLogout { customerInfo, success in
+// Callback — the first value is always nil here: there is no store customer
+VxHub.shared.handleLogout { _, success in
     print("Logout success: \(success)")
 }
 
 // Async
-let (info, success) = try await VxHub.shared.handleLogout()
+let (_, success) = try await VxHub.shared.handleLogout()
 ```
 
 ### Delete Account
@@ -542,7 +375,8 @@ let (hasUnseen, _) = try await VxHub.shared.getTicketsUnseenStatus()
 
 Support answers and other notifications can be sent through the app's own Firebase project.
 
-It is part of `VxHub`; there is no extra product to add and nothing to register.
+Not needed for pushes: without it the backend sends them through APNs. It needs the product `VxHubFirebase` and the
+package trait `Firebase`, see [INTEGRATION.md](../INTEGRATION.md). There is nothing to register in code.
 
 1. Add the Push Notifications capability.
 2. Info.plist: `FirebaseAppDelegateProxyEnabled` = `NO` (recommended). Without it Firebase also listens in the
@@ -690,15 +524,6 @@ VxHub.shared.logAmplitudeEvent(
 )
 ```
 
-### AppsFlyer
-
-```swift
-VxHub.shared.logAppsFlyerEvent(
-    eventName: "af_purchase",
-    values: ["af_revenue": "9.99", "af_currency": "USD"]
-)
-```
-
 ### A/B Testing (Amplitude Experiments)
 
 ```swift
@@ -745,7 +570,7 @@ let success = try await VxHub.shared.changePreferredLanguage(to: "tr")
 ### Banners (In-App Notifications)
 
 ```swift
-VxHub.shared.showBanner("Purchase successful!", type: .success, font: .rounded)
+VxHub.shared.showBanner("Saved!", type: .success, font: .rounded)
 VxHub.shared.showBanner("No internet", type: .error, font: .rounded)
 VxHub.shared.showBanner("New feature!", type: .info, font: .custom("Manrope"))
 
@@ -780,12 +605,6 @@ if !VxHub.shared.hasGivenRetentionCoin() {
 let response = try await VxHub.shared.claimRetentionCoinGift()
 ```
 
-### ATT Permission
-
-```swift
-VxHub.shared.requestAttPerm()
-```
-
 ### Network Monitoring
 
 ```swift
@@ -798,28 +617,11 @@ func vxHubDidChangeNetworkStatus(isConnected: Bool, connectionType: String) {
 }
 ```
 
-### Promo Offers (Special Paywall)
-
-```swift
-VxHub.shared.showPromoOffer(
-    from: self,
-    productIdentifier: "com.app.weekly_promo",
-    productToCompareIdentifier: "com.app.weekly",
-    presentationStyle: VxPaywallPresentationStyle.present.rawValue,
-    type: .v1
-) { purchased in
-    if purchased { print("Promo purchased") }
-}
-```
-
 ### Other Utilities
 
 ```swift
 // Check if URL content is already downloaded
 let cached = VxHub.shared.isDownloaded(url: someURL)
-
-// Get IDFA
-let idfa = VxHub.shared.getIDFA()
 
 // Check simulator
 let isSim = VxHub.shared.isSimulator()

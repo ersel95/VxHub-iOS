@@ -15,16 +15,6 @@ Common integration issues and solutions.
 let config = VxHubConfig(hubId: "your-correct-hub-id", environment: .prod)
 ```
 
-## Empty products / revenueCatProducts is []
-
-**Cause:** Products not configured on backend, or init not complete.
-
-**Fix:**
-- Ensure RevenueCat products are configured in the VxHub backend dashboard
-- Only access `revenueCatProducts` after `vxHubDidInitialize()` fires
-- Check that product identifiers match between App Store Connect and backend
-- On simulator, products may not load — test on a real device
-
 ## Google Sign-In not working
 
 **Cause:** Missing URL scheme in Info.plist.
@@ -47,23 +37,6 @@ let config = VxHubConfig(hubId: "your-correct-hub-id", environment: .prod)
 
 3. Get the `REVERSED_CLIENT_ID` from the GoogleService-Info.plist that the SDK downloads (check app sandbox or logs)
 
-## Paywall shows empty / no products
-
-**Cause:** Calling `showMainPaywall` before SDK initialization completes.
-
-**Fix:**
-- Wait for `vxHubDidInitialize()` delegate callback before showing paywall
-- Check `VxHub.shared.revenueCatProducts.count > 0` before presenting
-
-```swift
-func vxHubDidInitialize() {
-    // Safe to show paywall here
-    if !VxHub.shared.revenueCatProducts.isEmpty {
-        // Show paywall
-    }
-}
-```
-
 ## Warm start issues / stale data
 
 **Cause:** Missing `start()` call in `applicationDidBecomeActive`.
@@ -79,6 +52,8 @@ func applicationDidBecomeActive(_ application: UIApplication) {
 Without this, the device won't re-register and data may become stale.
 
 ## No notification arrives for a support answer
+
+With `VxHubFirebase` (without it, see the push section of [INTEGRATION.md](../INTEGRATION.md)):
 
 1. The panel's "3rd Parties" page must have the service account, and the Firebase Console the app's APNs key.
 2. `setAPNsToken(_:)` must get the `Data` token, not a string.
@@ -106,26 +81,6 @@ let result = try await VxHub.shared.initialize(config: config, launchOptions: ni
 - If you see certificate errors, ensure you're using the latest SDK version
 - Check that your device clock is accurate (expired certs cause failures)
 - Verify the environment (`.prod` vs `.stage`) matches your backend
-
-## ATT dialog not showing
-
-**Cause:** Missing `NSUserTrackingUsageDescription` in Info.plist, or `requestAtt` not enabled.
-
-**Fix:**
-1. Add to Info.plist:
-```xml
-<key>NSUserTrackingUsageDescription</key>
-<string>We use this to provide personalized ads</string>
-```
-
-2. Either set `requestAtt: true` in config, or call manually:
-```swift
-let config = VxHubConfig(hubId: "...", requestAtt: true)
-// or
-VxHub.shared.requestAttPerm()
-```
-
-3. ATT dialog only shows once per app install — reset in Settings > General > Transfer or Reset
 
 ## App crashes on launch
 
