@@ -24,7 +24,8 @@ protocol NetworkRouter: AnyObject {
     func cancel()
 }
 
-private enum RouterConfig {
+/// Not private, so that a test can put a session here that never reaches the server.
+enum RouterConfig {
     static let lock = NSLock()
     nonisolated(unsafe) static var sharedSession: URLSession?
     static let maxRetries = 2
@@ -94,8 +95,6 @@ class Router<EndPoint: EndPointType>: NetworkRouter, @unchecked Sendable {
         try await request(route, maxRetries: RouterConfig.maxRetries)
     }
 
-    /// `maxRetries: 0` for calls that have their own retry policy (purchase verification
-    /// is re-sent from a persistent queue, so the user should not wait on 3 × 10s here).
     internal func request(_ route: EndPoint, maxRetries: Int) async throws -> (Data, URLResponse) {
         let request = try self.buildRequest(from: route)
         VxLogger.shared.logRequest(request: request)

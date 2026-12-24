@@ -13,7 +13,6 @@ public enum VxHubError: Error, Sendable, LocalizedError {
     case noData
     case decodingFailed(underlying: Error)
     case invalidURL(String)
-    case purchaseFailed(reason: String?)
     case signInFailed(provider: String, reason: String)
     case promoCodeInvalid(messages: [String])
 
@@ -46,8 +45,6 @@ public enum VxHubError: Error, Sendable, LocalizedError {
             return "Failed to decode response: \(underlying.localizedDescription)"
         case .invalidURL(let url):
             return "Invalid URL: \(url)"
-        case .purchaseFailed(let reason):
-            return "Purchase failed: \(reason ?? "Unknown reason")"
         case .signInFailed(let provider, let reason):
             return "Sign in with \(provider) failed: \(reason)"
         case .promoCodeInvalid(let messages):

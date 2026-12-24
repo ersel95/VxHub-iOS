@@ -70,7 +70,6 @@ public struct ApplicationConfig: Codable, Sendable {
 }
 
 public struct ThirdPartyInfo: Codable, Sendable {
-     let revenueCatId: String?
      let appsflyerDevKey: String?
      let appsflyerAppId: String?
      let onesignalAppId: String?
@@ -87,7 +86,6 @@ public struct ThirdPartyInfo: Codable, Sendable {
      let googleClientKey: String?
 
     enum CodingKeys: String, CodingKey {
-        case revenueCatId = "revenue_cat_api_key"
         case appsflyerDevKey = "appsflyer_dev_key"
         case appsflyerAppId = "appsflyer_app_id"
         case onesignalAppId = "one_signal_api_key" //TODO: - BE SHOULD CHANGE THE CODING KEY

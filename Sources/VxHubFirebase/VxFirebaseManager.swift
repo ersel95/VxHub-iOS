@@ -1,3 +1,4 @@
+#if Firebase
 //
 //  File.swift
 //  VxHub
@@ -31,3 +32,4 @@ struct VxFirebaseManager {
         FirebaseApp.configure(options: options)
     }
 }
+#endif

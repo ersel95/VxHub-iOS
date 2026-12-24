@@ -10,10 +10,8 @@ import Foundation
 
 internal enum VxHubApi: @unchecked Sendable {
     case deviceRegister
-    case validatePurchase(transactionId: String)
     case usePromoCode(promoCode: String)
     case socialLogin(provider: String, token: String, accountId: String, name: String?, email: String?)
-    case getProducts
     case sendConversationInfo(conversionInfo: [AnyHashable : Any])
     case getTickets
     case createNewMessage(ticketId: String, message: String, clientMessageId: String)
@@ -27,8 +25,6 @@ internal enum VxHubApi: @unchecked Sendable {
     case getTicketsUnseenStatus
     case claimRetentionCoin
     case getAppStoreVersion
-    case afterPurchaseCheck(transactionId: String, productId: String)
-    case restoreVerification
     case sessionEvents(body: [String: Any])
     case sessionStart(body: [String: Any])
     case sessionEnd(body: [String: Any])
@@ -80,14 +76,10 @@ extension VxHubApi: EndPointType {
         switch self {
         case .deviceRegister:
             return "device/register"
-        case .validatePurchase:
-            return "rc/validate"
         case .usePromoCode:
             return "promo-codes/use"
         case .socialLogin:
             return "device/social-login"
-        case .getProducts:
-            return "product/app"
         case .sendConversationInfo:
             return "device/conversion"
         case .getTickets:
@@ -114,10 +106,6 @@ extension VxHubApi: EndPointType {
             return "device/retention/claim"
         case .getAppStoreVersion:
              return ""
-        case .afterPurchaseCheck:
-            return "device/after-purchase"
-        case .restoreVerification:
-            return "device/restore"
         case .sessionEvents:
             return "session-analytics/events"
         case .sessionStart:
@@ -164,9 +152,9 @@ extension VxHubApi: EndPointType {
 
     var httpMethod: HTTPMethod {
         switch self {
-        case .deviceRegister, .validatePurchase, .socialLogin, .usePromoCode, .sendConversationInfo, .startSupportChat, .createNewMessage, .approveQrLogin, .claimRetentionCoin, .afterPurchaseCheck, .restoreVerification, .sessionEvents, .sessionStart, .sessionEnd, .spendCoins:
+        case .deviceRegister, .socialLogin, .usePromoCode, .sendConversationInfo, .startSupportChat, .createNewMessage, .approveQrLogin, .claimRetentionCoin, .sessionEvents, .sessionStart, .sessionEnd, .spendCoins:
             return .post
-        case .getProducts, .getTickets, .supportChatUpdates, .supportChatConfig, .getTicketsUnseenStatus, .getAppStoreVersion:
+        case .getTickets, .supportChatUpdates, .supportChatConfig, .getTicketsUnseenStatus, .getAppStoreVersion:
             return .get
         case .supportChatConsent, .pushToken:
             return .put
@@ -225,18 +213,13 @@ extension VxHubApi: EndPointType {
     
     var task: HTTPTask {
         switch self {
-        case .getProducts, .getTickets, .deleteDevice, .getTicketsUnseenStatus, .claimRetentionCoin, .getAppStoreVersion:
+        case .getTickets, .deleteDevice, .getTicketsUnseenStatus, .claimRetentionCoin, .getAppStoreVersion:
             return .requestParametersAndHeaders(bodyParameters: .none, bodyEncoding: .urlEncoding, urlParameters: .none, additionHeaders: headers)
         case .deviceRegister:
             guard let deviceConfig = VxHub.shared.deviceConfig else {
                 VxLogger.shared.error("deviceConfig is nil during device register request")
                 return .requestParametersAndHeaders(bodyParameters: .none, bodyEncoding: .jsonEncoding, urlParameters: .none, additionHeaders: headers)
             }
-            #if os(iOS)
-            let idfaValue = VxPermissionManager().getIDFA() ?? ""
-            #else
-            let idfaValue = ""
-            #endif
             var parameters: Parameters = [
                 "user_type": deviceConfig.userType,
                 "device_platform": deviceConfig.devicePlatform,
@@ -245,7 +228,7 @@ extension VxHubApi: EndPointType {
                 "device_model": deviceConfig.deviceModel,
                 "country_code": deviceConfig.deviceCountry,
                 "language_code": deviceConfig.deviceLang,
-                "idfa": idfaValue,
+                "idfa": "",
                 "appsflyer_id": VxHub.shared.getAppsflyerUUID,
                 "op_region": deviceConfig.op_region,
                 "carrier_region": deviceConfig.carrier_region,
@@ -257,13 +240,8 @@ extension VxHubApi: EndPointType {
                 "startup_time_ms": VxHub.shared.startupTimeMs ?? 0,
                 "installed_apps": deviceConfig.installedApps
             ]
-            parameters["firebase_id"] = VxProviderRegistry.shared.firebaseProvider?.appInstanceId
+            parameters["firebase_id"] = VxProviderRegistry.shared.firebaseProvider?.appInstanceId ?? ""
             
-            return .requestParametersAndHeaders(bodyParameters: parameters, bodyEncoding: .jsonEncoding, urlParameters: .none, additionHeaders: headers)
-        case .validatePurchase(let transactionId):
-            let parameters : [String: Any] = [
-                "transactionId": transactionId
-            ]
             return .requestParametersAndHeaders(bodyParameters: parameters, bodyEncoding: .jsonEncoding, urlParameters: .none, additionHeaders: headers)
         case .usePromoCode(let promoCode):
             let parameters : [String: Any] = [
@@ -308,15 +286,6 @@ extension VxHubApi: EndPointType {
                 "token": token
             ]
             return .requestParametersAndHeaders(bodyParameters: params, bodyEncoding: .jsonEncoding, urlParameters: .none, additionHeaders: headers)
-        case .restoreVerification:
-            // An explicit "{}" body: the backend rejects an empty body sent as application/json.
-            return .requestParametersAndHeaders(bodyParameters: [:], bodyEncoding: .jsonEncoding, urlParameters: .none, additionHeaders: headers)
-        case .afterPurchaseCheck(let transactionId, let productId):
-            let params: [String: String] = [
-                "transaction_id": transactionId,
-                "product_id": productId
-            ]
-            return .requestParametersAndHeaders(bodyParameters:params, bodyEncoding: .jsonEncoding, urlParameters: .none, additionHeaders: headers)
         case .sessionEvents(let body), .sessionStart(let body), .sessionEnd(let body):
             return .requestParametersAndHeaders(bodyParameters: body, bodyEncoding: .jsonEncoding, urlParameters: .none, additionHeaders: headers)
         case .spendCoins(let amount, let reason, let parameters):

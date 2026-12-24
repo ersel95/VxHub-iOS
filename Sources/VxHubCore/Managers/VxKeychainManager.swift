@@ -48,7 +48,6 @@ internal struct VxKeychainManager {
         case appleLoginFullName
         case appleLoginEmail
         case retentionCoin
-        case activeNonConsumables // will be [String:Bool]
         case userSession // JSON encoded VxUserSession
 
         var value: String {
@@ -57,7 +56,6 @@ internal struct VxKeychainManager {
             case .appleLoginEmail: return "AppleLoginEmail"
             case .appleLoginFullName: return "AppleLoginFullName"
             case .retentionCoin: return "RetentionCoin"
-            case .activeNonConsumables: return "ActiveNonConsumables"
             case .userSession: return "UserSession"
             }
         }
@@ -113,46 +111,6 @@ internal struct VxKeychainManager {
         } else {
             return false
         }
-    }
-
-    public func setNonConsumable(_ productId: String, isActive: Bool) {
-        VxKeychainManager.lock.lock()
-        defer { VxKeychainManager.lock.unlock() }
-        var nonConsumables = getNonConsumables()
-        nonConsumables[productId] = isActive
-        if let jsonData = try? JSONSerialization.data(withJSONObject: nonConsumables, options: []),
-           let jsonString = String(data: jsonData, encoding: .utf8) {
-            set(key: VxKeychainManager.forKey.activeNonConsumables.value, value: jsonString)
-        }
-    }
-
-    public func removeNonConsumable(_ productId: String) {
-        VxKeychainManager.lock.lock()
-        defer { VxKeychainManager.lock.unlock() }
-        var nonConsumables = getNonConsumables()
-        nonConsumables.removeValue(forKey: productId)
-        if let jsonData = try? JSONSerialization.data(withJSONObject: nonConsumables, options: []),
-           let jsonString = String(data: jsonData, encoding: .utf8) {
-            set(key: VxKeychainManager.forKey.activeNonConsumables.value, value: jsonString)
-        }
-    }
-
-    public func isNonConsumableActive(_ productId: String) -> Bool {
-        let nonConsumables = getNonConsumables()
-        return nonConsumables[productId] ?? false
-    }
-
-    public func getNonConsumables() -> [String: Bool] {
-        if let jsonString = get(key: VxKeychainManager.forKey.activeNonConsumables.value),
-           let jsonData = jsonString.data(using: .utf8),
-           let dictionary = try? JSONSerialization.jsonObject(with: jsonData, options: []) as? [String: Bool] {
-            return dictionary
-        }
-        return [:] // Return empty dictionary if nothing exists or parsing fails
-    }
-
-    public func clearNonConsumables() {
-        delete(key: VxKeychainManager.forKey.activeNonConsumables.value)
     }
 
     // MARK: - Signed-in session

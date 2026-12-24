@@ -1,15 +1,10 @@
 @_exported import VxHubCore
-@_exported import VxHubRevenueCat
-@_exported import VxHubFirebase
 
 #if canImport(VxHubAmplitude)
 @_exported import VxHubAmplitude
 #endif
 
 #if os(iOS)
-#if canImport(VxHubAppsFlyer)
-@_exported import VxHubAppsFlyer
-#endif
 #if canImport(VxHubOneSignal)
 @_exported import VxHubOneSignal
 #endif
@@ -34,16 +29,12 @@
 extension VxHub {
     public static func registerAllProviders() {
         let registry = VxProviderRegistry.shared
-        registry.purchaseProvider = VxRevenueCatProvider()
 
         #if canImport(VxHubAmplitude)
         registry.analyticsProvider = VxAmplitudeProvider()
         #endif
 
         #if os(iOS)
-        #if canImport(VxHubAppsFlyer)
-        registry.attributionProvider = VxAppsFlyerProvider()
-        #endif
         #if canImport(VxHubOneSignal)
         registry.pushProvider = VxOneSignalProvider()
         #endif
@@ -54,9 +45,6 @@ extension VxHub {
         registry.bannerProvider = VxBannerProviderImpl()
         #endif
         #endif
-
-        registry.firebaseProvider = VxFirebaseProviderImpl()
-        registry.firebasePushProvider = VxFirebasePushProviderImpl()
 
         #if canImport(UIKit)
         #if canImport(VxHubGoogleSignIn)

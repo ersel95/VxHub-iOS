@@ -1,3 +1,4 @@
+#if Firebase
 //
 //  VxFirebaseProviderImpl.swift
 //  VxHub
@@ -51,3 +52,4 @@ public struct VxFirebaseProviderImpl: VxFirebaseProvider, Sendable {
         #endif
     }
 }
+#endif

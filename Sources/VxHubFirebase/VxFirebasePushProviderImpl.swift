@@ -1,3 +1,4 @@
+#if Firebase
 import Foundation
 import VxHubCore
 @_implementationOnly import FirebaseCore
@@ -30,3 +31,4 @@ public final class VxFirebasePushProviderImpl: NSObject, VxFirebasePushProvider,
         lock.withLock { onToken }?(fcmToken)
     }
 }
+#endif

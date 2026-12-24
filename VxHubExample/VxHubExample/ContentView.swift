@@ -9,8 +9,6 @@ import SwiftUI
 import VxHub
 
 struct ContentView: View {
-    @State private var showPaywall = false
-    
     var body: some View {
         NavigationView {
             List {
@@ -62,15 +60,7 @@ struct ContentView: View {
                     }
                 }
                 
-                PaywallUIKitWrapper()
-
                 SupportUIKitWrapper()
-
-                PromoOfferUIKitWrapper()
-
-                StoreV1Example()
-
-                StoreV2Example()
             }
             .navigationTitle("VxHub Examples")
         }

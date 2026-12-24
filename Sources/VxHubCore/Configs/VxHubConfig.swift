@@ -12,6 +12,7 @@ public struct VxHubConfig {
     public let environment: VxHubEnvironment
     public let appLifecycle: VxHubAppLifecycle
     public let responseQueue: DispatchQueue
+    /// Ignored: this variant never shows the tracking prompt.
     public let requestAtt: Bool
     public var googlePlistFileName: String
     public var logLevel: LogLevel
@@ -31,7 +32,7 @@ public struct VxHubConfig {
         self.environment = .prod
         self.appLifecycle = .appDelegate
         self.responseQueue = .main
-        self.requestAtt = true
+        self.requestAtt = false
         self.googlePlistFileName = "GoogleService-Info"
         self.logLevel = .debug
     }

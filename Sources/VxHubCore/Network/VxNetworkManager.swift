@@ -112,12 +112,6 @@ public class VxNetworkManager : @unchecked Sendable {
         }
     }
 
-    // MARK: - Validate Purchase (fire-and-forget, no async needed)
-
-    public func validatePurchase(transactionId: String) {
-        router.request(.validatePurchase(transactionId: transactionId)) { _, _, _ in }
-    }
-
     // MARK: - Sign In Request (Async)
 
     func signInRequest(provider: String, token: String, accountId: String, name: String?, email: String?) async throws -> DeviceRegisterResponse {
@@ -246,30 +240,6 @@ public class VxNetworkManager : @unchecked Sendable {
             } catch {
                 await MainActor.run {
                     completion(VxPromoCode(error: VxPromoCodeErrorResponse(message: [error.localizedDescription])))
-                }
-            }
-        }
-    }
-
-    // MARK: - Get Products (Async)
-
-    func getProducts() async throws -> [VxGetProductsResponse] {
-        let (data, response) = try await router.request(.getProducts)
-        let decoded = try decodeResponse([VxGetProductsResponse].self, data: data, response: response)
-        return decoded
-    }
-
-    func getProducts(completion: @escaping @Sendable ([VxGetProductsResponse]?) -> Void) {
-        Task {
-            do {
-                let products = try await getProducts()
-                await MainActor.run {
-                    completion(products)
-                }
-            } catch {
-                VxLogger.shared.warning("Please check your network connection")
-                await MainActor.run {
-                    completion(nil)
                 }
             }
         }
@@ -537,93 +507,6 @@ public class VxNetworkManager : @unchecked Sendable {
                 }
             }
         }
-    }
-
-    // MARK: - Purchase Verification
-
-    /// Sends a store transaction to device/after-purchase. Never throws; every failure
-    /// is folded into a `VxVerificationOutcome` the caller can queue on.
-    func verifyPurchase(transactionId: String, productId: String) async -> VxVerificationOutcome {
-        await verify(.afterPurchaseCheck(transactionId: transactionId, productId: productId), requireTransactionMatch: true)
-    }
-
-    /// Asks device/restore to re-verify this device's purchases with the store.
-    func verifyRestore() async -> VxVerificationOutcome {
-        await verify(.restoreVerification, requireTransactionMatch: false)
-    }
-
-    private func verify(_ route: VxHubApi, requireTransactionMatch: Bool) async -> VxVerificationOutcome {
-        do {
-            let (data, response) = try await router.request(route, maxRetries: 0)
-            let statusCode = (response as? HTTPURLResponse)?.statusCode
-            let outcome = VxVerificationOutcome.classify(statusCode: statusCode, data: data, transportError: nil,
-                                                         requireTransactionMatch: requireTransactionMatch)
-            VxLogger.shared.info("\(route.path) → \(statusCode.map(String.init) ?? "no status"): \(outcome)")
-            return outcome
-        } catch {
-            let outcome = VxVerificationOutcome.classify(statusCode: nil, data: nil, transportError: error)
-            VxLogger.shared.warning("\(route.path) failed: \(outcome)")
-            return outcome
-        }
-    }
-
-    // MARK: - Check Purchase Status (Async)
-
-    func checkPurchaseStatus(transactionId: String, productId: String) async throws -> (success: Bool, premiumStatus: Bool?, balance: Int?) {
-        let (data, response) = try await router.request(.afterPurchaseCheck(transactionId: transactionId, productId: productId))
-
-        guard let httpResponse = response as? HTTPURLResponse else {
-            return (false, nil, nil)
-        }
-
-        guard !data.isEmpty else {
-            return (false, nil, nil)
-        }
-
-        let result = handleNetworkResponse(httpResponse)
-        switch result {
-        case .success:
-            do {
-                let json = try JSONDecoder().decode(SuccessResponse.self, from: data)
-                return (true, json.device.premium_status, json.device.balance)
-            } catch {
-                debugPrint("JSON decoding error: \(error)")
-                return (false, nil, nil)
-            }
-        case .failure(let statusCode):
-            debugPrint("Failed with status code: \(statusCode)")
-            if let dataString = String(data: data, encoding: .utf8) {
-                debugPrint("Error response: \(dataString)")
-            }
-            return (false, nil, nil)
-        }
-    }
-
-    func checkPurchaseStatus(transactionId: String, productId: String, completion: @escaping @Sendable (Bool, Bool?, Int?) -> Void) {
-        Task {
-            let result = try? await checkPurchaseStatus(transactionId: transactionId, productId: productId)
-            await MainActor.run {
-                completion(result?.success ?? false, result?.premiumStatus, result?.balance)
-            }
-        }
-    }
-
-    // Define response structures
-    struct SuccessResponse: Codable {
-        let status: String
-        let vid: String
-        let device: Device
-    }
-
-    struct Device: Codable {
-        let premium_status: Bool
-        let balance: Int
-    }
-
-    struct ErrorResponse: Codable {
-        let message: String
-        let error: String
-        let statusCode: Int
     }
 
     // MARK: - Coins

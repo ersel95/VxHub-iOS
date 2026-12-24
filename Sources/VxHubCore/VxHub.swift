@@ -6,18 +6,14 @@ import UIKit
 #elseif os(macOS)
 import AppKit
 #endif
-#if os(iOS)
-import AppTrackingTransparency
-#endif
 import SwiftUI
-import StoreKit
+import StoreKit // requestReview() only
 import Combine
 import AuthenticationServices
-import CloudKit
 
 public protocol VxHubDelegate: AnyObject {
     // Core methods (required)
-    /// Products, translations and the server's answer are in place.
+    /// Translations and the server's answer are in place.
     func vxHubDidInitialize()
     func vxHubDidStart()
     func vxHubDidFailWithError(error: String?)
@@ -28,7 +24,7 @@ public protocol VxHubDelegate: AnyObject {
 
      Comes at most once per process, before any network answer. `vxHubDidInitialize`, a ban, a forced update or
      a failure still follows and must be handled after the app opened. Until `vxHubDidInitialize`,
-     `revenueCatProducts` is empty and `deviceInfo` is nil. Not called on a first launch.
+     `deviceInfo` is nil. Not called on a first launch.
      */
     func vxHubDidRestoreLastKnownState()
 
@@ -39,9 +35,6 @@ public protocol VxHubDelegate: AnyObject {
     func vxHubDidReceiveForceUpdate()
     func vxHubDidReceiveBanned()
 
-    func onPurchaseComplete(didSucceed: Bool, error: String?)
-    func onRestorePurchases(didSucceed: Bool, error: String?)
-    func onFetchProducts(products: [any VxPurchaseProduct]?, error: String?)
     func vxHubDidChangeNetworkStatus(isConnected: Bool, connectionType: String)
 
     /**
@@ -62,9 +55,6 @@ public extension VxHubDelegate {
     func oneSignalDidReceiveNotification(_ info: [String: Any]) {}
     func vxHubDidReceiveForceUpdate() {}
     func vxHubDidReceiveBanned() {}
-    func onPurchaseComplete(didSucceed: Bool, error: String?) {}
-    func onRestorePurchases(didSucceed: Bool, error: String?) {}
-    func onFetchProducts(products: [any VxPurchaseProduct]?, error: String?) {}
     func vxHubDidChangeNetworkStatus(isConnected: Bool, connectionType: String) {}
     func vxHubUserSessionExpired() {}
 }
@@ -90,7 +80,6 @@ final public class VxHub : NSObject, @unchecked Sendable{
     private var _isConnectedToInternet: Bool = false
     private var _currentConnectionType: String = VxConnection.unavailable.description
     private var _isFirstLaunch: Bool = true
-    private var _revenueCatProducts: [VxStoreProduct] = []
     private var _initStartTime: CFAbsoluteTime = 0
     internal var startupTimeMs: Int?
 
@@ -135,6 +124,7 @@ final public class VxHub : NSObject, @unchecked Sendable{
             }
         }
     }
+    /// What the server answered: it can grant premium (promo code, panel). Nothing in this SDK sells it.
     public var isPremium: Bool {
         get { stateQueue.sync { _isPremium } }
         set {
@@ -170,14 +160,6 @@ final public class VxHub : NSObject, @unchecked Sendable{
         get { stateQueue.sync { _isFirstLaunch } }
         set { stateQueue.sync { _isFirstLaunch = newValue } }
     }
-    public internal(set) var revenueCatProducts: [VxStoreProduct] {
-        get { stateQueue.sync { _revenueCatProducts } }
-        set {
-            stateQueue.sync { _revenueCatProducts = newValue }
-            NotificationCenter.default.post(name: .vxHubStateDidChange, object: nil)
-        }
-    }
-
     #if canImport(UIKit)
     public func initialize(
         config: VxHubConfig,
@@ -292,15 +274,9 @@ final public class VxHub : NSObject, @unchecked Sendable{
         VxSessionTracker.shared.trackEvent(name, properties: properties)
     }
 
-    public func getIDFA() -> String? {
-        #if os(iOS)
-        let manager = VxPermissionManager()
-        return manager.getIDFA()
-        #else
-        return nil
-        #endif
-    }
-    
+    /// Always nil: this variant does not read the advertising identifier.
+    public func getIDFA() -> String? { nil }
+
     public nonisolated var preferredLanguage: String? {
         return UserDefaults.VxHub_prefferedLanguage ?? Locale.current.language.languageCode?.identifier ?? "en"
     }
@@ -333,172 +309,6 @@ final public class VxHub : NSObject, @unchecked Sendable{
         VxProviderRegistry.shared.analyticsProvider?.logEvent(eventName: eventName, properties: properties)
     }
         
-    /// Legacy Bool API. `true` means the backend verified the purchase (whatever the
-    /// resulting premium status); every other outcome is `false`. Prefer
-    /// `purchase(_:resultCompletion:)`, which tells a cancel from a charged purchase
-    /// that is still waiting for verification.
-    public func purchase(_ productToBuy: any VxPurchaseProduct, completion: (@Sendable (Bool) -> Void)? = nil) {
-        purchase(productToBuy) { result in
-            if case .verified = result {
-                completion?(true)
-            } else {
-                completion?(false)
-            }
-        }
-    }
-
-    /// Buys a product and has the VxHub backend verify it. Premium is only ever what
-    /// the backend says. If the store charged the user but verification cannot finish
-    /// now, the transaction is persisted and re-sent on every start until verified;
-    /// the result is then `.pendingVerification`. Completion runs on the main queue.
-    public func purchase(_ productToBuy: any VxPurchaseProduct, resultCompletion: @escaping @Sendable (VxPurchaseResult) -> Void) {
-        guard let provider = VxProviderRegistry.shared.purchaseProvider else {
-            VxLogger.shared.warning("Purchase provider not registered")
-            DispatchQueue.main.async { resultCompletion(.failed(message: "Purchase provider not registered")) }
-            return
-        }
-        provider.purchaseWithOutcome(productToBuy) { outcome in
-            switch outcome {
-            case .cancelled:
-                DispatchQueue.main.async { resultCompletion(.cancelled) }
-            case .failed(let message):
-                DispatchQueue.main.async { resultCompletion(.failed(message: message)) }
-            case .purchased(let transactionId, let productId):
-                // Persist before any network call: from here on the user has paid.
-                VxPendingPurchaseStore.shared.add(transactionId: transactionId, productId: productId)
-                Task {
-                    let result = await self.verifyPendingPurchase(transactionId: transactionId,
-                                                                  productId: productId,
-                                                                  productType: productToBuy.productType)
-                    DispatchQueue.main.async { resultCompletion(result) }
-                }
-            }
-        }
-    }
-
-    /// Re-sends every unverified transaction to the backend. Runs automatically after
-    /// each device register; safe to call any time (concurrent calls are coalesced).
-    /// Completion receives the number of transactions verified in this pass.
-    public func retryPendingPurchaseVerifications(completion: (@Sendable (Int) -> Void)? = nil) {
-        Task {
-            let verified = await self.retryPendingPurchaseVerificationsAsync()
-            DispatchQueue.main.async { completion?(verified) }
-        }
-    }
-
-    /// Whether any charged transaction is still waiting for backend verification.
-    public var hasPendingPurchaseVerifications: Bool {
-        !VxPendingPurchaseStore.shared.all.isEmpty
-    }
-
-    @discardableResult
-    func retryPendingPurchaseVerificationsAsync() async -> Int {
-        let store = VxPendingPurchaseStore.shared
-        guard store.beginRetryPass() else { return 0 }
-        defer { store.endRetryPass() }
-
-        var verifiedCount = 0
-        for pending in store.all {
-            let result = await verifyPendingPurchase(transactionId: pending.transactionId,
-                                                     productId: pending.productId,
-                                                     productType: nil)
-            if case .verified = result { verifiedCount += 1 }
-        }
-        if verifiedCount > 0 {
-            VxLogger.shared.success("Verified \(verifiedCount) pending purchase(s)")
-        }
-        return verifiedCount
-    }
-
-    private func verifyPendingPurchase(transactionId: String,
-                                       productId: String,
-                                       productType: VxStoreProductType?) async -> VxPurchaseResult {
-        let outcome = await VxNetworkManager().verifyPurchase(transactionId: transactionId, productId: productId)
-        switch outcome {
-        case .verified(let isPremium, let balance):
-            VxPendingPurchaseStore.shared.remove(transactionId: transactionId)
-            await MainActor.run {
-                self.balance = balance
-                self.isPremium = isPremium
-                if isPremium, productType == .nonConsumable {
-                    self.saveNonConsumablePurchase(productIdentifier: productId)
-                }
-            }
-            return .verified(isPremium: isPremium)
-        case .retryLater, .unsupported, .rejected:
-            VxPendingPurchaseStore.shared.recordFailedAttempt(transactionId: transactionId)
-            return .pendingVerification
-        }
-    }
-
-    /// Restores purchases through the store, then has the VxHub backend re-verify the
-    /// account. Premium is only what the backend says. Backends without device/restore
-    /// fall back to a device register, which returns the backend's premium_status.
-    /// Completion runs on the main queue.
-    public func restorePurchases(resultCompletion: @escaping @Sendable (VxRestoreResult) -> Void) {
-        guard let provider = VxProviderRegistry.shared.purchaseProvider else {
-            VxLogger.shared.warning("Purchase provider not registered")
-            DispatchQueue.main.async { resultCompletion(.failed(message: "Purchase provider not registered")) }
-            return
-        }
-        provider.restorePurchases { hasActiveSubscription, hasActiveNonConsumable, error in
-            Task {
-                if let error {
-                    DispatchQueue.main.async { resultCompletion(.failed(message: error)) }
-                    return
-                }
-                // An unverified transaction is the likeliest reason someone taps Restore.
-                await self.retryPendingPurchaseVerificationsAsync()
-
-                guard hasActiveSubscription || hasActiveNonConsumable else {
-                    DispatchQueue.main.async { resultCompletion(.nothingToRestore) }
-                    return
-                }
-
-                let result: VxRestoreResult
-                switch await VxNetworkManager().verifyRestore() {
-                case .verified(let isPremium, let balance):
-                    await MainActor.run {
-                        self.balance = balance
-                        self.isPremium = isPremium
-                    }
-                    result = .restored(isPremium: isPremium)
-                case .unsupported:
-                    do {
-                        _ = try await VxNetworkManager().registerDevice()
-                        result = .restored(isPremium: self.isPremium)
-                    } catch {
-                        result = .pendingVerification
-                    }
-                case .retryLater, .rejected:
-                    result = .pendingVerification
-                }
-                DispatchQueue.main.async { resultCompletion(result) }
-            }
-        }
-    }
-
-    /// Legacy store-only restore: reports what the store found and does not verify
-    /// anything with the backend or change premium. Prefer `restorePurchases(resultCompletion:)`.
-    public func restorePurchases(completion: (@Sendable (Bool, Bool, String?) -> Void)? = nil) {
-        guard let provider = VxProviderRegistry.shared.purchaseProvider else {
-            VxLogger.shared.warning("Purchase provider not registered")
-            completion?(false, false, "Purchase provider not registered")
-            return
-        }
-        provider.restorePurchases { hasActiveSubscription, hasActiveNonConsumable, error in
-            DispatchQueue.main.async { [weak self] in
-                guard self != nil else { return }
-                if let error {
-                    completion?(false, false, error)
-                    return
-                } else {
-                    completion?(hasActiveSubscription, hasActiveNonConsumable, nil)
-                }
-            }
-        }
-    }
-    
     #if canImport(UIKit)
     public func showEula(isFullScreen: Bool = false, showCloseButton: Bool = false) {
         if isConnectedToInternet {
@@ -620,9 +430,8 @@ final public class VxHub : NSObject, @unchecked Sendable{
     }
     
     #if os(iOS)
-    public func requestAttPerm() {
-        self.requestAtt()
-    }
+    @available(*, deprecated, message: "Does nothing: this variant does not track, so it never asks")
+    public func requestAttPerm() {}
     #endif
     
     public func isDownloaded(url: URL) -> Bool {
@@ -1011,330 +820,6 @@ final public class VxHub : NSObject, @unchecked Sendable{
         VxProviderRegistry.shared.crashReportingProvider?.stop()
     }
     
-    //MARK: - Paywall
-    #if canImport(UIKit)
-    public func showMainPaywall(
-        from vc: UIViewController,
-        configuration: VxMainPaywallConfiguration,
-        presentationStyle: Int = VxPaywallPresentationStyle.present.rawValue,
-        completion: @escaping @Sendable (Bool, String?) -> Void,
-        onRestoreStateChange: @escaping @Sendable (Bool) -> Void,
-        onReedemCodeButtonTapped: @escaping @Sendable () -> Void) {
-            DispatchQueue.main.async { [weak self] in
-                guard let self = self else { return }
-                let viewModel = VxMainSubscriptionViewModel(
-                    configuration: configuration,
-                    onPurchaseSuccess: { productIdentifier in
-                        DispatchQueue.main.async {
-                            self.isPremium = true
-                            completion(true, productIdentifier)
-                            switch presentationStyle {
-                            case 0:
-                                vc.dismiss(animated: true)
-                            case 1:
-                                return
-                                //                            vc.navigationController?.popViewController(animated: true)
-                            default: return
-                            }
-                        }
-                    },
-                    onDismissWithoutPurchase: {
-                        DispatchQueue.main.async {
-                            completion(false, nil)
-                        }
-                    },
-                    onRestoreAction: { restoreSuccess in
-                        DispatchQueue.main.async {
-                            onRestoreStateChange(restoreSuccess)
-                        }
-                    },
-                    onReedemCodaButtonTapped: {
-                        DispatchQueue.main.async {
-                            onReedemCodeButtonTapped()
-                        }
-                    }
-                )
-                let subscriptionVC = VxMainSubscriptionViewController(viewModel: viewModel)
-
-                switch presentationStyle {
-                case 0:
-                    subscriptionVC.modalPresentationStyle = .overFullScreen
-                    vc.present(subscriptionVC, animated: true)
-                case 1:
-                    vc.navigationController?.pushViewController(subscriptionVC, animated: true)
-                default: return
-                }
-            }
-        }
-
-    public func showPaywallV3(
-        from vc: UIViewController,
-        configuration: VxMainPaywallV3Configuration,
-        presentationStyle: Int = VxPaywallPresentationStyle.present.rawValue,
-        completion: @escaping @Sendable (Bool, String?) -> Void,
-        onRestoreStateChange: @escaping @Sendable (Bool) -> Void,
-        onReedemCodeButtonTapped: @escaping @Sendable () -> Void) {
-            let paywallConfig = VxMainPaywallConfiguration(
-                paywallType: VxMainPaywallTypes.v3.rawValue,
-                font: configuration.font,
-                appLogoImageName: configuration.heroImageName ?? "",
-                appNameImageName: nil,
-                descriptionFont: configuration.font,
-                descriptionItems: configuration.featureItems.map { (image: $0.icon, text: $0.text) },
-                mainButtonColor: configuration.ctaButtonColor,
-                backgroundColor: configuration.backgroundColor,
-                isLightMode: configuration.isLightMode,
-                textColor: configuration.textColor,
-                analyticsEvents: configuration.analyticsEvents,
-                isCloseButtonEnabled: configuration.isCloseButtonEnabled,
-                closeButtonColor: configuration.closeButtonColor,
-                isRedeemCodeEnabled: configuration.isRedeemCodeEnabled
-            )
-            DispatchQueue.main.async { [weak self] in
-                guard let self = self else { return }
-                let viewModel = VxMainSubscriptionViewModel(
-                    configuration: paywallConfig,
-                    onPurchaseSuccess: { productIdentifier in
-                        DispatchQueue.main.async {
-                            self.isPremium = true
-                            completion(true, productIdentifier)
-                            switch presentationStyle {
-                            case 0:
-                                vc.dismiss(animated: true)
-                            case 1:
-                                return
-                            default: return
-                            }
-                        }
-                    },
-                    onDismissWithoutPurchase: {
-                        DispatchQueue.main.async {
-                            completion(false, nil)
-                        }
-                    },
-                    onRestoreAction: { restoreSuccess in
-                        DispatchQueue.main.async {
-                            onRestoreStateChange(restoreSuccess)
-                        }
-                    },
-                    onReedemCodaButtonTapped: {
-                        DispatchQueue.main.async {
-                            onReedemCodeButtonTapped()
-                        }
-                    }
-                )
-                viewModel.v3Configuration = configuration
-                let subscriptionVC = VxMainSubscriptionViewController(viewModel: viewModel)
-
-                switch presentationStyle {
-                case 0:
-                    subscriptionVC.modalPresentationStyle = .overFullScreen
-                    vc.present(subscriptionVC, animated: true)
-                case 1:
-                    vc.navigationController?.pushViewController(subscriptionVC, animated: true)
-                default: return
-                }
-            }
-        }
-    // MARK: - showPaywallV4
-    // V4 Paywall — Apple Guideline 3.1.2(c) compliant variant.
-    // Drop-in replacement for showPaywallV3. Configuration API is identical.
-    //
-    // Key compliance changes vs V3:
-    //   - Product cell: billed price ($X.XX/period) is 16pt bold primary — most prominent
-    //   - Product cell: trial text is 12pt regular muted gray — subordinate
-    //   - CTA button: always includes price ("Start Free Trial — then $9.99/month")
-    //   - Dynamic row heights: 72pt with trial info, 56pt without
-    //
-    // Usage:
-    //   let config = VxMainPaywallV4Configuration(font: .rounded, ...)
-    //   VxHub.shared.showPaywallV4(from: vc, configuration: config,
-    //       completion: { success, productId in },
-    //       onRestoreStateChange: { restored in },
-    //       onReedemCodeButtonTapped: { })
-    //
-    // Files involved:
-    //   - VxMainPaywallV4Configuration.swift (config struct, identical to V3)
-    //   - VxMainSubscriptionV4RootView.swift (root scroll view + CTA logic)
-    //   - VxV4PaywallProductCell.swift (compliant product cell)
-    //   - VxMainSubscriptionViewController.swift (case .v4 in loadView)
-    //   - VxMainSubscriptionViewModel.swift (v4Configuration property)
-    public func showPaywallV4(
-        from vc: UIViewController,
-        configuration: VxMainPaywallV4Configuration,
-        presentationStyle: Int = VxPaywallPresentationStyle.present.rawValue,
-        completion: @escaping @Sendable (Bool, String?) -> Void,
-        onRestoreStateChange: @escaping @Sendable (Bool) -> Void,
-        onReedemCodeButtonTapped: @escaping @Sendable () -> Void) {
-            let paywallConfig = VxMainPaywallConfiguration(
-                paywallType: VxMainPaywallTypes.v4.rawValue,
-                font: configuration.font,
-                appLogoImageName: configuration.heroImageName ?? "",
-                appNameImageName: nil,
-                descriptionFont: configuration.font,
-                descriptionItems: configuration.featureItems.map { (image: $0.icon, text: $0.text) },
-                mainButtonColor: configuration.ctaButtonColor,
-                backgroundColor: configuration.backgroundColor,
-                isLightMode: configuration.isLightMode,
-                textColor: configuration.textColor,
-                analyticsEvents: configuration.analyticsEvents,
-                isCloseButtonEnabled: configuration.isCloseButtonEnabled,
-                closeButtonColor: configuration.closeButtonColor,
-                isRedeemCodeEnabled: configuration.isRedeemCodeEnabled
-            )
-            DispatchQueue.main.async { [weak self] in
-                guard let self = self else { return }
-                let viewModel = VxMainSubscriptionViewModel(
-                    configuration: paywallConfig,
-                    onPurchaseSuccess: { productIdentifier in
-                        DispatchQueue.main.async {
-                            self.isPremium = true
-                            completion(true, productIdentifier)
-                            switch presentationStyle {
-                            case 0:
-                                vc.dismiss(animated: true)
-                            case 1:
-                                return
-                            default: return
-                            }
-                        }
-                    },
-                    onDismissWithoutPurchase: {
-                        DispatchQueue.main.async {
-                            completion(false, nil)
-                        }
-                    },
-                    onRestoreAction: { restoreSuccess in
-                        DispatchQueue.main.async {
-                            onRestoreStateChange(restoreSuccess)
-                        }
-                    },
-                    onReedemCodaButtonTapped: {
-                        DispatchQueue.main.async {
-                            onReedemCodeButtonTapped()
-                        }
-                    }
-                )
-                viewModel.v4Configuration = configuration
-                let subscriptionVC = VxMainSubscriptionViewController(viewModel: viewModel)
-
-                switch presentationStyle {
-                case 0:
-                    subscriptionVC.modalPresentationStyle = .overFullScreen
-                    vc.present(subscriptionVC, animated: true)
-                case 1:
-                    vc.navigationController?.pushViewController(subscriptionVC, animated: true)
-                default: return
-                }
-            }
-        }
-
-    public func showStore(
-        from vc: UIViewController,
-        v1Configuration: VxStoreV1Configuration? = nil,
-        v2Configuration: VxStoreV2Configuration? = nil,
-        presentationStyle: Int = VxPaywallPresentationStyle.present.rawValue,
-        completion: @escaping @Sendable (Bool, String?) -> Void
-    ) {
-        guard v1Configuration != nil || v2Configuration != nil else {
-            VxLogger.shared.warning("[VxStore] showStore called with no configuration")
-            return
-        }
-
-        VxLogger.shared.log("[VxStore] showStore called. v1Config: \(v1Configuration != nil), v2Config: \(v2Configuration != nil)", level: .info)
-        VxLogger.shared.log("[VxStore] Total revenueCatProducts: \(self.revenueCatProducts.count)", level: .info)
-
-        for product in self.revenueCatProducts {
-            VxLogger.shared.log("[VxStore] Product: \(product.storeProduct.productIdentifier) | type: \(product.storeProduct.productType.rawValue) | price: \(product.storeProduct.localizedPriceString)", level: .info)
-        }
-
-        let consumableOrNonConsumable = self.revenueCatProducts.filter {
-            $0.storeProduct.productType == .consumable || $0.storeProduct.productType == .nonConsumable
-        }
-        VxLogger.shared.log("[VxStore] Consumable/NonConsumable products: \(consumableOrNonConsumable.count)", level: .info)
-
-        DispatchQueue.main.async { [weak self] in
-            guard let self = self else { return }
-            let viewModel = VxStoreViewModel(
-                v1Configuration: v1Configuration,
-                v2Configuration: v2Configuration,
-                onPurchaseSuccess: { productIdentifier in
-                    DispatchQueue.main.async {
-                        completion(true, productIdentifier)
-                        switch presentationStyle {
-                        case 0:
-                            vc.dismiss(animated: true)
-                        case 1:
-                            return
-                        default: return
-                        }
-                    }
-                },
-                onDismissWithoutPurchase: {
-                    DispatchQueue.main.async {
-                        completion(false, nil)
-                    }
-                }
-            )
-
-            VxLogger.shared.log("[VxStore] ViewModel cellViewModels count: \(viewModel.cellViewModels.count)", level: .info)
-
-            guard !viewModel.cellViewModels.isEmpty else {
-                VxLogger.shared.warning("[VxStore] No products to show — store will not open")
-                completion(false, nil)
-                return
-            }
-
-            let storeVC = VxStoreViewController(viewModel: viewModel)
-
-            switch presentationStyle {
-            case 0:
-                storeVC.modalPresentationStyle = .overFullScreen
-                vc.present(storeVC, animated: true)
-            case 1:
-                vc.navigationController?.pushViewController(storeVC, animated: true)
-            default: return
-            }
-        }
-    }
-    #endif
-
-    #if canImport(UIKit)
-    public func showPromoOffer(
-        from vc: UIViewController,
-        productIdentifier: String? = nil,
-        productToCompareIdentifier: String?,
-        presentationStyle: Int = VxPaywallPresentationStyle.present.rawValue,
-        type: PromoOfferType = .v1,
-        completion: @escaping @Sendable (Bool) -> Void
-    ) {
-        DispatchQueue.main.async {
-            let viewModel = PromoOfferViewModel(
-                productIdentifier: productIdentifier,
-                productToCompareIdentifier: productToCompareIdentifier,
-                onPurchaseSuccess: {
-                    DispatchQueue.main.async {
-                        self.isPremium = true
-                        completion(true)
-                        vc.dismiss(animated: true)
-                    }
-                },
-                onDismissWithoutPurchase: {
-                    DispatchQueue.main.async {
-                        completion(false)
-                    }
-                })
-            let viewController = PromoOfferViewController(viewModel: viewModel, type: type)
-            if presentationStyle == VxPaywallPresentationStyle.present.rawValue {
-                viewController.modalPresentationStyle = .overFullScreen
-                vc.present(viewController, animated: true)
-            }else{
-                vc.navigationController?.pushViewController(viewController, animated: true)
-            }
-        }
-    }
-    #endif
-    
     #if canImport(UIKit)
     public func showContactUs(
         from vc: UIViewController,
@@ -1358,13 +843,6 @@ final public class VxHub : NSObject, @unchecked Sendable{
         }
     }
     #endif
-    
-    public func getProducts() {
-        let network = VxNetworkManager()
-        network.getProducts { products in
-            
-        }
-    }
     
     //MARK: - Google Auth
     #if canImport(UIKit)
@@ -1424,11 +902,9 @@ final public class VxHub : NSObject, @unchecked Sendable{
     }
     #endif
     
-    /// Tells the purchase, push and analytics services who signed in.
+    /// Tells the push and analytics services who signed in.
     internal func shareSignInWithProviders(name: String?, email: String?) {
         let registry = VxProviderRegistry.shared
-        registry.purchaseProvider?.setDisplayName(name)
-        registry.purchaseProvider?.setEmail(email)
         #if os(iOS)
         if let email, !email.isEmpty {
             registry.pushProvider?.addEmail(email)
@@ -1483,7 +959,9 @@ final public class VxHub : NSObject, @unchecked Sendable{
     #endif
     
     
-    public func handleLogout(completion: (@Sendable ((any VxPurchaseCustomerInfo)?, Bool) -> Void)? = nil) {
+    /// The completion keeps the shape it has where there is a store: the first value was the store's
+    /// customer info and is always nil here.
+    public func handleLogout(completion: (@Sendable (Never?, Bool) -> Void)? = nil) {
         guard let vid = VxHub.shared.deviceInfo?.vid else {
             completion?(nil, false)
             return
@@ -1506,25 +984,7 @@ final public class VxHub : NSObject, @unchecked Sendable{
             VxProviderRegistry.shared.analyticsProvider?.changeVid(vid: vid)
         }
 
-        guard let purchaseProvider = VxProviderRegistry.shared.purchaseProvider else {
-            VxLogger.shared.warning("Purchase provider not registered")
-            completion?(nil, false)
-            return
-        }
-
-        purchaseProvider.logOut { err in
-            if let err {
-                VxLogger.shared.error("Revenue cat logout error \(err)")
-            }
-            purchaseProvider.logIn(vid) { info, success, err in
-                if let err {
-                    VxLogger.shared.error("Revenue cat login error \(err)")
-                }
-                purchaseProvider.syncPurchases { info, err in
-                    completion?(info, success)
-                }
-            }
-        }
+        DispatchQueue.main.async { completion?(nil, true) }
     }
     
     //MARK: - Delete Account
@@ -1584,7 +1044,7 @@ final public class VxHub : NSObject, @unchecked Sendable{
     
     // MARK: - Coins
 
-    /// Spends the device's VxHub coins (granted by the hub's register_coin_gift, purchases,
+    /// Spends the device's VxHub coins (granted by the hub's register_coin_gift,
     /// promo codes or the panel). A premium device is never charged. On any answer from the
     /// backend `balance` is updated to what it reported.
     /// - Parameters:
@@ -1640,28 +1100,6 @@ final public class VxHub : NSObject, @unchecked Sendable{
     }
     #endif
     
-    public func saveNonConsumablePurchase(productIdentifier: String) {
-        let manager = VxKeychainManager()
-        manager.setNonConsumable(productIdentifier, isActive: true)
-        #if DEBUG && os(iOS)
-        self.showBanner("\(productIdentifier) Claimed.", font: .rounded)
-        #endif
-    }
-    
-    public func getRevenueCatPremiumState(completion: @escaping @Sendable (Bool) -> Void) {
-        guard let provider = VxProviderRegistry.shared.purchaseProvider else {
-            VxLogger.shared.warning("Purchase provider not registered")
-            completion(false)
-            return
-        }
-        provider.getCustomerInfo { info, error in
-            if info?.activeSubscriptions.isEmpty == false {
-                completion(true)
-            } else {
-                completion(false)
-            }
-        }
-    }
 }
 
 internal extension VxHub {
@@ -1719,8 +1157,7 @@ internal extension VxHub {
         return "\(version) (\(build)) \(VxHub.shared.preferredLanguage ?? "")"
     }
 
-    /// The server let this launch in and its strings are here, so the next one can open without waiting. Products
-    /// are not needed for that, and they can take longer than people wait.
+    /// The server let this launch in and its strings are here, so the next one can open without waiting.
     func rememberLaunch(translations urlString: String?) {
         if let urlString, !urlString.isEmpty, !UserDefaults.VxHub_downloadedUrls.contains(urlString) { return }
         stateQueue.sync {
@@ -1961,9 +1398,6 @@ private extension VxHub {
                 } else {
                     self.setFirstLaunch(from: response)
                     #if canImport(UIKit)
-                    if self.config?.requestAtt == true {
-                        self.requestAtt()
-                    }
                     if response?.thirdParty?.appsflyerDevKey != nil,
                        response?.thirdParty?.appsflyerAppId != nil {
                         VxProviderRegistry.shared.attributionProvider?.start()
@@ -2055,29 +1489,6 @@ private extension VxHub {
         if let sentryDsn = response?.thirdParty?.sentryDsn {
             self.startSentry(dsn: sentryDsn)
         }
-
-        if let revenueCatId = response?.thirdParty?.revenueCatId {
-            guard let purchaseProvider = VxProviderRegistry.shared.purchaseProvider else {
-                VxLogger.shared.warning("RevenueCat key found but VxHubRevenueCat module not registered")
-                return
-            }
-            purchaseProvider.setLogLevel(.warn)
-            purchaseProvider.configure(apiKey: revenueCatId, appUserID: deviceInfo?.vid ?? deviceConfig?.UDID ?? "")
-
-            #if os(iOS)
-            if let oneSignalId = VxProviderRegistry.shared.pushProvider?.playerId {
-                purchaseProvider.setOnesignalID(oneSignalId)
-            }
-            #endif
-            purchaseProvider.setAttributes(["$amplitudeDeviceId": deviceConfig?.UDID ?? ""])
-            purchaseProvider.setAttributes(["$amplitudeUserId": "\(deviceInfo?.vid ?? deviceConfig?.UDID ?? "")"])
-
-            #if os(iOS)
-            purchaseProvider.setFBAnonymousID(VxProviderRegistry.shared.facebookProvider?.anonymousId ?? "")
-            purchaseProvider.setAppsflyerID(VxProviderRegistry.shared.attributionProvider?.attributionUID ?? "")
-            #endif
-            purchaseProvider.syncAttributesAndOfferingsIfNeeded {}
-        }
     }
     
     private func downloadExternalAssets(from response: DeviceRegisterResponse?, completion: (() -> Void)? = nil) {
@@ -2090,7 +1501,7 @@ private extension VxHub {
             if waitsForTranslations { assetGroup.leave() }
         }
 
-        if isFirstLaunch {
+        if isFirstLaunch, VxProviderRegistry.shared.firebaseProvider != nil {
             assetGroup.enter()
             downloadManager.downloadGoogleServiceInfoPlist(from: response?.thirdParty?.firebaseConfigUrl ?? "") { url, error in
                 defer { assetGroup.leave() }
@@ -2102,7 +1513,6 @@ private extension VxHub {
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
                                 firebaseProvider.configure(path: url)
                                 VxFirebasePushCoordinator.shared.firebaseConfigured()
-                                VxProviderRegistry.shared.purchaseProvider?.setFirebaseAppInstanceID(firebaseProvider.appInstanceId)
                             }
                         } else {
                             let fileName = "GoogleService-Info.plist"
@@ -2110,88 +1520,10 @@ private extension VxHub {
                             let savedFileURL = manager.vxHubDirectoryURL(for: .thirdPartyDir).appendingPathComponent(fileName)
                             firebaseProvider.configure(path: savedFileURL)
                             VxFirebasePushCoordinator.shared.firebaseConfigured()
-                            VxProviderRegistry.shared.purchaseProvider?.setFirebaseAppInstanceID(firebaseProvider.appInstanceId)
                         }
                     }
                 }
             }
-        }
-
-        assetGroup.enter()
-        if let purchaseProvider = VxProviderRegistry.shared.purchaseProvider, purchaseProvider.isConfigured {
-            let productGroup = DispatchGroup()
-            let productLock = NSLock()
-            nonisolated(unsafe) var rcProducts: [any VxPurchaseProduct] = []
-            nonisolated(unsafe) var networkProducts: [VxGetProductsResponse]? = nil
-
-            productGroup.enter()
-            purchaseProvider.requestProducts { products in
-                productLock.lock()
-                rcProducts = products
-                productLock.unlock()
-                productGroup.leave()
-            }
-
-            productGroup.enter()
-            VxNetworkManager().getProducts { products in
-                productLock.lock()
-                networkProducts = products
-                productLock.unlock()
-                productGroup.leave()
-            }
-
-            productGroup.enter()
-            purchaseProvider.getCustomerInfo { _, _ in
-                productGroup.leave()
-            }
-
-            productGroup.notify(queue: self.config?.responseQueue ?? .main) { [weak self] in
-                guard let self = self else { return }
-
-                if UserDefaults.lastRestoredDeviceVid != VxHub.shared.deviceInfo?.vid,
-                   self.isSimulator() == false {
-                    VxLogger.shared.log("Restoring purchases for fresh account", level: .info)
-                    UserDefaults.lastRestoredDeviceVid = VxHub.shared.deviceInfo?.vid
-                }
-
-                nonisolated(unsafe) var vxProducts = [VxStoreProduct]()
-                let vxProductsLock = NSLock()
-                let discountGroup = DispatchGroup()
-                let keychain = VxKeychainManager()
-
-                for product in rcProducts {
-                    if let matchingNetworkProduct = networkProducts?.first(where: { $0.storeIdentifier == product.productIdentifier }) {
-                        let productType = VxProductType(rawValue: product.productType.rawValue) ?? .consumable
-                        let isNonConsumable = productType == .nonConsumable
-
-                        if isNonConsumable && keychain.isNonConsumableActive(product.productIdentifier) {
-                            continue
-                        }
-
-                        discountGroup.enter()
-                        purchaseProvider.checkTrialOrIntroDiscountEligibility(product: product) { isEligible in
-                            let vxProduct = VxStoreProduct(
-                                storeProduct: product,
-                                isDiscountOrTrialEligible: isEligible,
-                                initialBonus: matchingNetworkProduct.initialBonus,
-                                renewalBonus: matchingNetworkProduct.renewalBonus,
-                                vxProductType: productType
-                            )
-                            vxProductsLock.lock()
-                            vxProducts.append(vxProduct)
-                            vxProductsLock.unlock()
-                            discountGroup.leave()
-                        }
-                    }
-                }
-
-                discountGroup.notify(queue: self.config?.responseQueue ?? .main) {
-                    self.revenueCatProducts = vxProducts
-                    assetGroup.leave()
-                }
-            }
-        } else {
-            assetGroup.leave()
         }
 
         assetGroup.notify(queue: self.config?.responseQueue ?? .main) {
@@ -2199,7 +1531,6 @@ private extension VxHub {
                 self.isFirstLaunch = false
                 completion?()
                 VxLogger.shared.success("Initialized successfully")
-                self.retryPendingPurchaseVerifications()
             } else {
                 completion?()
                 VxLogger.shared.success("Started successfully")
@@ -2213,25 +1544,6 @@ private extension VxHub {
         }
     }
 
-    private func isProductAlreadyPurchased(productIdentifier: String, customerInfo: (any VxPurchaseCustomerInfo)?, keychainManager: VxKeychainManager) -> Bool {
-        guard let customerInfo = customerInfo else { return false }
-        let hasPurchased = customerInfo.nonSubscriptionProductIdentifiers.contains(productIdentifier)
-        if keychainManager.isNonConsumableActive(productIdentifier) {
-            keychainManager.setNonConsumable(productIdentifier, isActive: true)
-        }
-        return hasPurchased
-    }
-    
-    func checkAppStoreAccess() {
-        let payment = SKPayment(product: SKProduct())
-        let paymentQueue = SKPaymentQueue.default()
-        
-        if SKPaymentQueue.canMakePayments() {
-            paymentQueue.add(payment) // Test için bir ödeme başlatabilirsiniz
-        }
-    }
-    
-    
     func startHub(restoreTransactions: Bool = false, completion: (@Sendable (Bool) -> Void)? = nil) {  // { Warm Start } Only for applicationDidBecomeActive
         // The cold start failed (offline launch): run it again rather than refuse. Its
         // own delegate callbacks report the outcome; `completion` hears it too.
@@ -2255,7 +1567,6 @@ private extension VxHub {
                 completion?(false)
                 return
             }
-            self.retryPendingPurchaseVerifications()
             if restoreTransactions {
                 self.downloadExternalAssets(from: response) {
                     completion?(true)
@@ -2267,24 +1578,6 @@ private extension VxHub {
             }
         }
     }
-    
-    #if os(iOS)
-    private func requestAtt() {
-        let manager = VxPermissionManager()
-        manager.requestAttPermission { state in
-            DispatchQueue.main.async { [weak self] in
-                guard self != nil else { return }
-                VxProviderRegistry.shared.facebookProvider?.setAttFlag()
-                switch state {
-                case .granted:
-                    VxProviderRegistry.shared.purchaseProvider?.collectDeviceIdentifiers()
-                default:
-                    return
-                }
-            }
-        }
-    }
-    #endif
     
     #if canImport(UIKit)
     private func setDeviceConfig(completion: @escaping @Sendable() -> Void) {
@@ -2318,7 +1611,7 @@ private extension VxHub {
                 deviceModel: UIDevice.VxModelName.removingWhitespaces(),
                 resolution: UIScreen.main.resolution,
                 appleId: (UIDevice.current.identifierForVendor?.uuidString ?? UUID().uuidString).replacingOccurrences(of: "-", with: ""),
-                idfaStatus: VxPermissionManager().getIDFA() ?? "",
+                idfaStatus: "",
                 installedApps: installedApps
             )
             self?.deviceConfig = deviceConfig
@@ -2372,25 +1665,6 @@ private extension VxHub {
     }
     #endif
     
-    
-    // MARK: - Private Helper Methods
-
-    private func handlePurchaseResult(_ product: any VxPurchaseProduct, success: Bool, completion: (@Sendable (Bool) -> Void)?) {
-        guard success else {
-            completion?(false)
-            return
-        }
-
-        switch product.productType {
-        case .autoRenewableSubscription, .nonRenewableSubscription:
-            completion?(true)
-        case .nonConsumable:
-            saveNonConsumablePurchase(productIdentifier: product.productIdentifier)
-            completion?(true)
-        default:
-            completion?(true)
-        }
-    }
 }
 
 
@@ -2517,11 +1791,6 @@ extension VxHub {
     }
 }
 
-public enum VxPaywallPresentationStyle: Int {
-    case present
-    case push
-}
-
 // MARK: - Async/Await Public API
 public extension VxHub {
 
@@ -2556,22 +1825,6 @@ public extension VxHub {
         return try await withCheckedThrowingContinuation { continuation in
             self.startHub(restoreTransactions: restoreTransactions) { success in
                 continuation.resume(returning: success)
-            }
-        }
-    }
-
-    func purchase(_ productToBuy: any VxPurchaseProduct) async -> Bool {
-        await withCheckedContinuation { continuation in
-            self.purchase(productToBuy) { success in
-                continuation.resume(returning: success)
-            }
-        }
-    }
-
-    func restorePurchases() async throws -> (Bool, Bool, String?) {
-        try await withCheckedThrowingContinuation { continuation in
-            self.restorePurchases { hasActiveSubscription, hasActiveNonConsumable, error in
-                continuation.resume(returning: (hasActiveSubscription, hasActiveNonConsumable, error))
             }
         }
     }
@@ -2694,7 +1947,7 @@ public extension VxHub {
         }
     }
 
-    func handleLogout() async throws -> ((any VxPurchaseCustomerInfo)?, Bool) {
+    func handleLogout() async throws -> (Never?, Bool) {
         try await withCheckedThrowingContinuation { continuation in
             self.handleLogout { info, success in
                 continuation.resume(returning: (info, success))
@@ -2755,14 +2008,6 @@ public extension VxHub {
         }
     }
     #endif
-
-    func getRevenueCatPremiumState() async -> Bool {
-        await withCheckedContinuation { continuation in
-            self.getRevenueCatPremiumState { isPremium in
-                continuation.resume(returning: isPremium)
-            }
-        }
-    }
 }
 
 // MARK: - Async Internal Implementation
@@ -2797,9 +2042,6 @@ private extension VxHub {
         }
 
         self.setFirstLaunch(from: response)
-        if self.config?.requestAtt == true {
-            self.requestAtt()
-        }
         if response.thirdParty?.appsflyerDevKey != nil,
            response.thirdParty?.appsflyerAppId != nil {
             VxProviderRegistry.shared.attributionProvider?.start()
@@ -2890,7 +2132,7 @@ private extension VxHub {
             }
 
             // Download Google Service Info Plist (only first launch)
-            if isFirstLaunch {
+            if isFirstLaunch, VxProviderRegistry.shared.firebaseProvider != nil {
                 group.addTask {
                     let url = try await self.downloadManager.downloadGoogleServiceInfoPlist(from: response?.thirdParty?.firebaseConfigUrl ?? "")
 
@@ -2899,23 +2141,16 @@ private extension VxHub {
                             if let url {
                                 firebaseProvider.configure(path: url)
                                 VxFirebasePushCoordinator.shared.firebaseConfigured()
-                                VxProviderRegistry.shared.purchaseProvider?.setFirebaseAppInstanceID(firebaseProvider.appInstanceId)
                             } else {
                                 let fileName = "GoogleService-Info.plist"
                                 let manager = VxFileManager()
                                 let savedFileURL = manager.vxHubDirectoryURL(for: .thirdPartyDir).appendingPathComponent(fileName)
                                 firebaseProvider.configure(path: savedFileURL)
                                 VxFirebasePushCoordinator.shared.firebaseConfigured()
-                                VxProviderRegistry.shared.purchaseProvider?.setFirebaseAppInstanceID(firebaseProvider.appInstanceId)
                             }
                         }
                     }
                 }
-            }
-
-            // Fetch and process products
-            group.addTask {
-                await self.fetchAndProcessProductsAsync()
             }
 
             try await group.waitForAll()
@@ -2923,71 +2158,6 @@ private extension VxHub {
 
         if self.isFirstLaunch {
             self.isFirstLaunch = false
-        }
-    }
-
-    func fetchAndProcessProductsAsync() async {
-        guard let purchaseProvider = VxProviderRegistry.shared.purchaseProvider else { return }
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            purchaseProvider.requestProducts { products in
-                let networkManager = VxNetworkManager()
-                networkManager.getProducts { networkProducts in
-                    self.config?.responseQueue.async { [weak self] in
-                        guard let self = self else {
-                            continuation.resume()
-                            return
-                        }
-
-                        purchaseProvider.getCustomerInfo { (purchaserInfo, error) in
-                            @Sendable func processProducts(with customerInfo: (any VxPurchaseCustomerInfo)?) {
-                                nonisolated(unsafe) var vxProducts = [VxStoreProduct]()
-                                let vxProductsLock = NSLock()
-                                let discountGroup = DispatchGroup()
-                                let keychain = VxKeychainManager()
-                                for product in products {
-                                    if let matchingNetworkProduct = networkProducts?.first(where: { $0.storeIdentifier == product.productIdentifier }) {
-                                        let productType = VxProductType(rawValue: product.productType.rawValue) ?? .consumable
-                                        let isNonConsumable = productType == .nonConsumable
-
-                                        if isNonConsumable && keychain.isNonConsumableActive(product.productIdentifier) {
-                                            continue
-                                        }
-
-                                        discountGroup.enter()
-                                        purchaseProvider.checkTrialOrIntroDiscountEligibility(product: product) { isEligible in
-                                            let vxProduct = VxStoreProduct(
-                                                storeProduct: product,
-                                                isDiscountOrTrialEligible: isEligible,
-                                                initialBonus: matchingNetworkProduct.initialBonus,
-                                                renewalBonus: matchingNetworkProduct.renewalBonus,
-                                                vxProductType: productType
-                                            )
-                                            vxProductsLock.lock()
-                                            vxProducts.append(vxProduct)
-                                            vxProductsLock.unlock()
-                                            discountGroup.leave()
-                                        }
-                                    }
-                                }
-
-                                discountGroup.notify(queue: self.config?.responseQueue ?? .main) {
-                                    self.revenueCatProducts = vxProducts
-                                    continuation.resume()
-                                }
-                            }
-
-                            if UserDefaults.lastRestoredDeviceVid != VxHub.shared.deviceInfo?.vid,
-                               self.isSimulator() == false {
-                                VxLogger.shared.log("Restoring purchases for fresh account", level: .info)
-                                UserDefaults.lastRestoredDeviceVid = VxHub.shared.deviceInfo?.vid
-                                processProducts(with: purchaserInfo)
-                            } else {
-                                processProducts(with: purchaserInfo)
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 }

@@ -16,7 +16,7 @@ import Combine
 /// An `ObservableObject` that lets SwiftUI views reactively observe VxHub state.
 ///
 /// `VxHubObserver` automatically refreshes whenever VxHub posts a state-change
-/// notification (e.g., premium status changes, product list updates, connectivity changes)
+/// notification (e.g., premium status changes, connectivity changes)
 /// and also on `UIApplication.didBecomeActiveNotification` to pick up warm-start updates.
 ///
 /// Usage:
@@ -30,7 +30,6 @@ import Combine
 ///                 Text("Premium user")
 ///             }
 ///             Text("Balance: \(hub.balance)")
-///             Text("Products: \(hub.revenueCatProducts.count)")
 ///
 ///             if !hub.isConnectedToInternet {
 ///                 Text("No internet connection")
@@ -46,7 +45,7 @@ public final class VxHubObserver: ObservableObject {
 
     // MARK: - Published Properties
 
-    /// Whether the current user has an active premium subscription.
+    /// Whether the server says this user is premium.
     @Published public private(set) var isPremium: Bool = false
 
     /// The user's current coin/credit balance.
@@ -54,10 +53,6 @@ public final class VxHubObserver: ObservableObject {
 
     /// Whether the device currently has an internet connection.
     @Published public private(set) var isConnectedToInternet: Bool = true
-
-    /// The list of RevenueCat products available for purchase.
-    /// Empty until `VxHub.shared` has finished initialization.
-    @Published public private(set) var revenueCatProducts: [VxStoreProduct] = []
 
     /// Server-provided device info, or `nil` if the SDK has not initialized yet.
     @Published public private(set) var deviceInfo: VxDeviceInfo?
@@ -74,7 +69,7 @@ public final class VxHubObserver: ObservableObject {
     public init() {
         refresh()
 
-        // Observe VxHub state changes (premium, balance, connectivity, products)
+        // Observe VxHub state changes (premium, balance, connectivity)
         NotificationCenter.default.publisher(for: .vxHubStateDidChange)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
@@ -109,7 +104,6 @@ public final class VxHubObserver: ObservableObject {
         isPremium = VxHub.shared.isPremium
         balance = VxHub.shared.balance
         isConnectedToInternet = VxHub.shared.isConnectedToInternet
-        revenueCatProducts = VxHub.shared.revenueCatProducts
         deviceInfo = VxHub.shared.deviceInfo
         remoteConfig = VxHub.shared.remoteConfig
     }

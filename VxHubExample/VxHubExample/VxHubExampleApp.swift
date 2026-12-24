@@ -37,7 +37,6 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 
 extension AppDelegate : VxHubDelegate {
     func vxHubDidInitialize() {
-        VxHub.shared.getProducts()
     }
     
     func vxHubDidStart() {

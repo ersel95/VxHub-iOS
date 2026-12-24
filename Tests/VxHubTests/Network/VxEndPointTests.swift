@@ -12,7 +12,6 @@ final class VxEndPointTests: XCTestCase {
 
     func testPathGeneration() {
         XCTAssertEqual(VxHubApi.deviceRegister.path, "device/register")
-        XCTAssertEqual(VxHubApi.getProducts.path, "product/app")
         XCTAssertEqual(VxHubApi.getTickets.path, "support/tickets")
         XCTAssertEqual(VxHubApi.getTicketsUnseenStatus.path, "support/unseen")
         XCTAssertEqual(VxHubApi.deleteDevice.path, "device")
@@ -67,12 +66,10 @@ final class VxEndPointTests: XCTestCase {
     func testHTTPMethods() {
         // POST endpoints
         XCTAssertEqual(VxHubApi.deviceRegister.httpMethod, .post)
-        XCTAssertEqual(VxHubApi.validatePurchase(transactionId: "t1").httpMethod, .post)
         XCTAssertEqual(VxHubApi.usePromoCode(promoCode: "pc").httpMethod, .post)
         XCTAssertEqual(VxHubApi.claimRetentionCoin.httpMethod, .post)
 
         // GET endpoints
-        XCTAssertEqual(VxHubApi.getProducts.httpMethod, .get)
         XCTAssertEqual(VxHubApi.getTickets.httpMethod, .get)
         XCTAssertEqual(VxHubApi.getAppStoreVersion.httpMethod, .get)
 
@@ -87,7 +84,7 @@ final class VxEndPointTests: XCTestCase {
 
     func testHeadersContainHubIdWhenConfigExists() {
         // When deviceConfig is nil, headers should gracefully handle it
-        let endpoint = VxHubApi.getProducts
+        let endpoint = VxHubApi.getTickets
         let headers = endpoint.headers
         // Should not crash — deviceConfig may be nil
         if let headers = headers {

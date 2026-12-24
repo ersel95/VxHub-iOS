@@ -4,7 +4,6 @@ public final class VxProviderRegistry: @unchecked Sendable {
     public static let shared = VxProviderRegistry()
     private init() {}
 
-    public var purchaseProvider: (any VxPurchaseProvider)?
     public var analyticsProvider: (any VxAnalyticsProvider)?
     public var attributionProvider: (any VxAttributionProvider)?
     public var firebaseProvider: (any VxFirebaseProvider)?
@@ -25,10 +24,8 @@ public final class VxProviderRegistry: @unchecked Sendable {
 
     public func autoRegister() {
         let registrars = [
-            "VxRevenueCatRegistrar",
             "VxFirebaseRegistrar",
             "VxAmplitudeRegistrar",
-            "VxAppsFlyerRegistrar",
             "VxOneSignalRegistrar",
             "VxFacebookRegistrar",
             "VxSentryRegistrar",
