@@ -15,10 +15,14 @@ let package = Package(
         .library(name: "VxHubCore", targets: ["VxHubCore"]),
         .library(name: "VxHubRevenueCat", targets: ["VxHubRevenueCat"]),
         .library(name: "VxHubFirebase", targets: ["VxHubFirebase"]),
+        // Optional: only apps that show ads link it.
+        .library(name: "VxHubAds", targets: ["VxHubAds"]),
     ],
     dependencies: [
         .package(url: "https://github.com/RevenueCat/purchases-ios-spm", from: "5.7.0"),
         .package(url: "https://github.com/firebase/firebase-ios-sdk", from: "11.4.0"),
+        .package(url: "https://github.com/googleads/swift-package-manager-google-mobile-ads", from: "13.13.0"),
+        .package(url: "https://github.com/googleads/swift-package-manager-google-user-messaging-platform", from: "3.1.0"),
     ],
     targets: [
         // MARK: - Core (no external dependencies in light mode)
@@ -55,6 +59,19 @@ let package = Package(
                 .product(name: "FirebaseMessaging", package: "firebase-ios-sdk"),
             ],
             path: "Sources/VxHubFirebase"
+        ),
+
+        // MARK: - Optional Satellite Modules
+        .target(
+            name: "VxHubAds",
+            dependencies: [
+                "VxHubCore",
+                .product(name: "GoogleMobileAds", package: "swift-package-manager-google-mobile-ads",
+                         condition: .when(platforms: [.iOS])),
+                .product(name: "GoogleUserMessagingPlatform", package: "swift-package-manager-google-user-messaging-platform",
+                         condition: .when(platforms: [.iOS])),
+            ],
+            path: "Sources/VxHubAds"
         ),
 
         // MARK: - Full Bundle (light mode - only mandatory modules)
