@@ -16,6 +16,8 @@ public enum VxAdUnavailableReason: String, Sendable {
     /// Ads or this placement are off in the panel, or the hub has not answered yet.
     case disabled
     case premium
+    /// This device is in the control group (`audience_percent`).
+    case control
     /// The placement's daily cap or minimum interval.
     case frequency
     case noConsent = "no_consent"
@@ -38,6 +40,8 @@ public final class VxAds: ObservableObject {
         var remoteConfig: @MainActor () -> [String: Any]
         var isPremium: @MainActor () -> Bool
         var usesTestAds: Bool
+        /// Marks the events: ads on simulators earn nothing either.
+        var isTest: Bool
         var defaults: UserDefaults
         var now: @MainActor () -> Date
         var topViewController: @MainActor () -> UIViewController?
@@ -95,13 +99,43 @@ public final class VxAds: ObservableObject {
         return freshAd(key) != nil || consent == .formRequired
     }
 
+    /// Call once at the moment the ad would be offered, and offer it only on true. Same answer as `canOffer`, and it records
+    /// `ad_opportunity`: how often the moment comes, in both groups, and why no ad could be offered.
+    public func offer(_ key: String) -> Bool {
+        let reason: VxAdUnavailableReason?
+        switch check(key) {
+        case .failure(let refusal): reason = refusal.reason
+        case .success where canOffer(key): reason = nil
+        case .success: reason = isPresenting ? .busy : consent == .denied ? .noConsent : .noAd
+        }
+        // Without ads in the panel, and for premium users, there is nothing to measure.
+        if reason != .disabled, reason != .premium {
+            var properties: [String: Any] = ["offered": reason == nil]
+            properties["reason"] = reason?.rawValue
+            log("ad_opportunity", key, properties)
+        }
+        return reason == nil
+    }
+
+    /// The group this device is in for an ad that is on in the panel. nil: ads are off, or the hub has not answered yet.
+    public func group(_ key: String) -> VxAdGroup? {
+        guard let vid = environment.vid() else { return nil }
+        return VxAdsConfig(remoteConfig: environment.remoteConfig())?.placement(key, format: .rewarded)?.group(vid: vid)
+    }
+
     /// Shows a rewarded ad and returns after it was closed. Give the reward only on `.rewarded`.
     public func showRewarded(_ key: String) async -> VxRewardedAdResult {
-        let result = await present(key)
+        let start = environment.now()
+        // The hub stores a confirmed ad under the same nonce.
+        let nonce = UUID().uuidString.lowercased()
+        let result = await present(key, nonce: nonce)
+        var properties: [String: Any] = ["nonce": nonce, "seconds": Int(environment.now().timeIntervalSince(start))]
         switch result {
-        case .rewarded: log("ad_rewarded", key)
-        case .dismissed: break
-        case .unavailable(let reason): log("ad_failed", key, ["reason": reason.rawValue])
+        case .rewarded: log("ad_rewarded", key, properties)
+        case .dismissed: log("ad_dismissed", key, properties)
+        case .unavailable(let reason):
+            properties["reason"] = reason.rawValue
+            log("ad_failed", key, properties)
         }
         return result
     }
@@ -138,6 +172,7 @@ public final class VxAds: ObservableObject {
         guard !environment.isPremium() else { return .failure(.init(reason: .premium)) }
         guard let placement = VxAdsConfig(remoteConfig: environment.remoteConfig())?.placement(key, format: .rewarded)
         else { return .failure(.init(reason: .disabled)) }
+        if let vid = environment.vid(), placement.group(vid: vid) == .control { return .failure(.init(reason: .control)) }
         guard history.allows(placement, now: environment.now()) else { return .failure(.init(reason: .frequency)) }
         return .success(placement)
     }
@@ -184,7 +219,7 @@ public final class VxAds: ObservableObject {
         }
     }
 
-    private func present(_ key: String) async -> VxRewardedAdResult {
+    private func present(_ key: String, nonce: String) async -> VxRewardedAdResult {
         let placement: VxAdsConfig.Placement
         switch check(key) {
         case .success(let value): placement = value
@@ -213,12 +248,12 @@ public final class VxAds: ObservableObject {
         var verification: VxAdVerification?
         if !environment.usesTestAds {
             guard let vid = environment.vid() else { return .unavailable(.disabled) }
-            verification = VxAdVerification(vid: vid, nonce: UUID().uuidString.lowercased())
+            verification = VxAdVerification(vid: vid, nonce: nonce)
         }
 
         loaded[key] = nil
         history.recordShown(key, now: environment.now())
-        log("ad_shown", key)
+        log("ad_shown", key, ["nonce": nonce])
         do {
             let screen = environment.topViewController() ?? presenter
             guard try await ad.present(from: screen, verification: verification) else { return .dismissed }
@@ -247,7 +282,12 @@ public final class VxAds: ObservableObject {
     }
 
     private func log(_ event: String, _ key: String, _ more: [String: Any] = [:]) {
-        environment.track(event, more.merging(["placement": key, "format": "rewarded"]) { value, _ in value })
+        var properties = more
+        properties["placement"] = key
+        properties["format"] = VxAdsConfig.Format.rewarded.rawValue
+        properties["group"] = group(key)?.rawValue
+        properties["is_test"] = environment.isTest
+        environment.track(event, properties)
     }
 }
 
@@ -296,6 +336,7 @@ extension VxAds.Environment {
             },
             isPremium: { VxHub.shared.isPremium },
             usesTestAds: usesTestAds,
+            isTest: usesTestAds || VxHub.shared.isSimulator(),
             defaults: .standard,
             now: { Date() },
             topViewController: { UIApplication.shared.topViewController() },

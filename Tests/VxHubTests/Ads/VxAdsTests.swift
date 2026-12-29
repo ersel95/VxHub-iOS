@@ -54,7 +54,8 @@ final class VxAdsTests: XCTestCase {
     private var config: [String: Any] = [:]
     private var isPremium = false
     private var now = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 29, hour: 12))!
-    private var events: [String] = []
+    private var tracked: [(name: String, properties: [String: Any])] = []
+    private var events: [String] { tracked.map(\.name) }
     private var vid: String? = "vid-1"
     /// The hub's answers, the last one repeated.
     private var confirmations = [true]
@@ -66,19 +67,19 @@ final class VxAdsTests: XCTestCase {
         provider = FakeProvider()
         config = Self.config()
         isPremium = false
-        events = []
+        tracked = []
     }
 
-    private static func config(enabled: Bool = true, format: String = "rewarded", cap: Int = 2, interval: Int = 0) -> [String: Any] {
-        ["vx_ads": #"{"enabled":\#(enabled),"placements":[{"key":"extra","format":"\#(format)","ad_unit_id":"unit-1","daily_cap":\#(cap),"min_interval_seconds":\#(interval)}]}"#]
+    private static func config(enabled: Bool = true, format: String = "rewarded", cap: Int = 2, interval: Int = 0, percent: Int = 100) -> [String: Any] {
+        ["vx_ads": #"{"enabled":\#(enabled),"placements":[{"key":"extra","format":"\#(format)","ad_unit_id":"unit-1","daily_cap":\#(cap),"min_interval_seconds":\#(interval),"audience_percent":\#(percent)}]}"#]
     }
 
     private func makeAds(testAds: Bool = false) -> VxAds {
         let screen = UIViewController()
         return VxAds(environment: .init(
-            provider: { self.provider }, remoteConfig: { self.config }, isPremium: { self.isPremium }, usesTestAds: testAds,
+            provider: { self.provider }, remoteConfig: { self.config }, isPremium: { self.isPremium }, usesTestAds: testAds, isTest: testAds,
             defaults: defaults, now: { self.now }, topViewController: { screen }, sleep: { _ in },
-            track: { event, _ in self.events.append(event) }, vid: { self.vid },
+            track: { self.tracked.append(($0, $1)) }, vid: { self.vid },
             isConfirmed: { nonce in
                 self.asked.append(nonce)
                 return self.confirmations.count > 1 ? self.confirmations.removeFirst() : self.confirmations[0]
@@ -140,7 +141,7 @@ final class VxAdsTests: XCTestCase {
         provider?.earned = false
         let result = await makeAds().showRewarded(key)
         XCTAssertEqual(result, .dismissed)
-        XCTAssertEqual(events, ["ad_shown"])
+        XCTAssertEqual(events, ["ad_shown", "ad_dismissed"])
     }
 
     func testTestBuildsAskForTestAds() async {
@@ -267,6 +268,72 @@ final class VxAdsTests: XCTestCase {
         XCTAssertFalse(relaunched.isPrivacyOptionsRequired)
     }
 
+    // MARK: - Measuring
+
+    func testEveryOpportunityIsRecordedWithItsReason() async {
+        let ads = makeAds()
+        XCTAssertFalse(ads.offer(key))
+        ads.prepare(key)
+        await settle()
+        XCTAssertTrue(ads.offer(key))
+        _ = await ads.showRewarded(key)
+        config = Self.config(cap: 1)
+        XCTAssertFalse(ads.offer(key))
+        let opportunities = tracked.filter { $0.name == "ad_opportunity" }.map(\.properties)
+        XCTAssertEqual(opportunities.map { $0["offered"] as? Bool }, [false, true, false])
+        XCTAssertEqual(opportunities.map { $0["reason"] as? String }, ["no_ad", nil, "frequency"])
+        XCTAssertEqual(Set(opportunities.map { $0["group"] as? String }), ["ads"])
+        XCTAssertEqual(opportunities[0]["placement"] as? String, key)
+        XCTAssertEqual(opportunities[0]["is_test"] as? Bool, false)
+    }
+
+    func testNothingIsRecordedWhileAdsAreOffOrForPremium() async {
+        config = Self.config(enabled: false)
+        XCTAssertFalse(makeAds().offer(key))
+        config = Self.config()
+        isPremium = true
+        XCTAssertFalse(makeAds().offer(key))
+        XCTAssertEqual(events, [])
+    }
+
+    func testEventsNameTheShowingTheHubConfirms() async {
+        _ = await makeAds().showRewarded(key)
+        let nonces = tracked.map { $0.properties["nonce"] as? String }
+        XCTAssertEqual(nonces, [asked.first, asked.first])
+        XCTAssertNotNil(asked.first)
+    }
+
+    func testDemoAdsAreMarked() async {
+        _ = await makeAds(testAds: true).showRewarded(key)
+        XCTAssertEqual(tracked.map { $0.properties["is_test"] as? Bool }, [true, true])
+    }
+
+    func testTheControlGroupGetsNoAdButIsMeasured() async {
+        config = Self.config(percent: 0)
+        await assertNothingStarts(.control)
+        tracked = []
+        XCTAssertFalse(makeAds().offer(key))
+        XCTAssertEqual(tracked.first?.properties["group"] as? String, "control")
+        XCTAssertEqual(tracked.first?.properties["reason"] as? String, "control")
+        XCTAssertEqual(makeAds().group(key), .control)
+        config = [:]
+        XCTAssertNil(makeAds().group(key))
+    }
+
+    func testGroupsAreStableAndGrowWithThePercentage() throws {
+        func ads(_ percent: Int) throws -> Set<String> {
+            config = Self.config(percent: percent)
+            let placement = try XCTUnwrap(VxAdsConfig(remoteConfig: config)?.placement(key, format: .rewarded))
+            return Set((0..<2000).map { "device-\($0)" }.filter { placement.group(vid: $0) == .ads })
+        }
+        let half = try ads(50)
+        XCTAssertEqual(Double(half.count), 1000, accuracy: 100)
+        XCTAssertEqual(half, try ads(50))
+        XCTAssertTrue(try ads(20).isSubset(of: half))
+        XCTAssertEqual(try ads(100).count, 2000)
+        XCTAssertEqual(try ads(0).count, 0)
+    }
+
     // MARK: - Frequency
 
     func testDailyCapStartsAgainTheNextDay() async {
@@ -302,6 +369,12 @@ final class VxAdsTests: XCTestCase {
         XCTAssertEqual(read(["enabled": true, "placements": [good]]), ["a"])
         XCTAssertEqual(read(["enabled": true, "placements": [good, ["key": "b", "format": "hologram", "ad_unit_id": "u"]]]), ["a"])
         XCTAssertEqual(read(["enabled": false, "placements": [good]]), [])
+        func percent(_ value: Any?) -> Int? {
+            var placement = good
+            placement["audience_percent"] = value
+            return VxAdsConfig(remoteConfig: ["vx_ads": ["enabled": true, "placements": [placement]]])?.placements.first?.audiencePercent
+        }
+        XCTAssertEqual([percent(nil), percent(30), percent(-5), percent(400)], [100, 30, 0, 100])
         XCTAssertNil(read("{broken"))
         XCTAssertNil(read(3))
         XCTAssertNil(VxAdsConfig(remoteConfig: [:]))
