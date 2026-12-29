@@ -1,0 +1,296 @@
+#if os(iOS)
+import Combine
+import UIKit
+
+public enum VxRewardedAdResult: Equatable, Sendable {
+    /// Watched to the end: give the reward.
+    case rewarded
+    /// Closed too early: no reward.
+    case dismissed
+    case unavailable(VxAdUnavailableReason)
+}
+
+public enum VxAdUnavailableReason: String, Sendable {
+    /// `VxHubAds` is not linked, or `GADApplicationIdentifier` is missing from Info.plist.
+    case notSetUp = "not_set_up"
+    /// Ads or this placement are off in the panel, or the hub has not answered yet.
+    case disabled
+    case premium
+    /// The placement's daily cap or minimum interval.
+    case frequency
+    case noConsent = "no_consent"
+    case noAd = "no_ad"
+    /// Another ad is on screen, or there is no screen to show one on.
+    case busy
+}
+
+/// Ads, driven by the `vx_ads` remote config. Nothing happens before the app calls `prepare`: no SDK start, no request,
+/// no form. Premium users never get that far.
+@MainActor
+public final class VxAds: ObservableObject {
+    public static let shared = VxAds(environment: .live)
+
+    struct Environment {
+        var provider: @MainActor () -> (any VxAdsProvider)?
+        /// Empty until the hub has answered once on this install, so ads stay off while premium is unknown.
+        var remoteConfig: @MainActor () -> [String: Any]
+        var isPremium: @MainActor () -> Bool
+        var usesTestAds: Bool
+        var defaults: UserDefaults
+        var now: @MainActor () -> Date
+        var topViewController: @MainActor () -> UIViewController?
+        var sleep: @Sendable (TimeInterval) async -> Void
+        var track: @MainActor (_ event: String, _ properties: [String: Any]) -> Void
+    }
+
+    private struct Loaded {
+        let ad: any VxRewardedAd
+        let date: Date
+    }
+
+    /// Google's ads expire after an hour.
+    private static let lifetime: TimeInterval = 60 * 60
+    private static let retryPauses: [TimeInterval] = [5, 20, 60, 180]
+
+    private static let privacyOptionsKey = "vx_ads_privacy_options_required"
+
+    private let environment: Environment
+    private var loaded: [String: Loaded] = [:]
+    private var loading: [String: Task<Void, Never>] = [:]
+    private var consent: VxAdsConsent?
+    private var isPresenting = false
+    private var observer: AnyCancellable?
+
+    init(environment: Environment) {
+        self.environment = environment
+        observer = NotificationCenter.default.publisher(for: .vxHubStateDidChange)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated { self?.hubStateChanged() }
+            }
+    }
+
+    // MARK: - Public API
+
+    /// The app is about to offer this ad: load it now. Shows nothing.
+    public func prepare(_ key: String) {
+        guard case .success(let placement) = check(key), freshAd(key) == nil, loading[key] == nil else { return }
+        loading[key] = Task { [weak self] in
+            await self?.load(placement, retries: true)
+            self?.loading[key] = nil
+        }
+    }
+
+    /// Whether to offer the ad: it is loaded, or the person only has to answer the consent form first.
+    public func canOffer(_ key: String) -> Bool {
+        guard case .success = check(key), !isPresenting else { return false }
+        return freshAd(key) != nil || consent == .formRequired
+    }
+
+    /// Shows a rewarded ad and returns after it was closed. Give the reward only on `.rewarded`.
+    public func showRewarded(_ key: String) async -> VxRewardedAdResult {
+        let result = await present(key)
+        switch result {
+        case .rewarded: log("ad_rewarded", key)
+        case .dismissed: break
+        case .unavailable(let reason): log("ad_failed", key, ["reason": reason.rawValue])
+        }
+        return result
+    }
+
+    /// Whether the app must show an "Ad privacy" row that calls `showPrivacyOptions`.
+    /// Remembered between launches: the consent service is asked only when an ad is about to be offered, but somebody who
+    /// answered the form must find the row at any time.
+    public var isPrivacyOptionsRequired: Bool {
+        guard let provider = environment.provider(), provider.isConfigured else { return false }
+        return provider.isPrivacyOptionsRequired ?? environment.defaults.bool(forKey: Self.privacyOptionsKey)
+    }
+
+    public func showPrivacyOptions() async {
+        guard let provider = environment.provider(), let presenter = environment.topViewController() else { return }
+        // Google's form needs this launch's consent information.
+        await updateConsent(provider)
+        do {
+            try await provider.presentPrivacyOptions(from: presenter)
+        } catch {
+            VxLogger.shared.warning("Ad privacy options could not be shown: \(error.localizedDescription)")
+        }
+        // The answer may have changed: ads loaded under the old one are not shown.
+        consent = nil
+        loaded = [:]
+        objectWillChange.send()
+    }
+
+    // MARK: - Rules
+
+    private struct Refusal: Error { let reason: VxAdUnavailableReason }
+
+    private func check(_ key: String) -> Result<VxAdsConfig.Placement, Refusal> {
+        guard let provider = environment.provider(), provider.isConfigured else { return .failure(.init(reason: .notSetUp)) }
+        guard !environment.isPremium() else { return .failure(.init(reason: .premium)) }
+        guard let placement = VxAdsConfig(remoteConfig: environment.remoteConfig())?.placement(key, format: .rewarded)
+        else { return .failure(.init(reason: .disabled)) }
+        guard history.allows(placement, now: environment.now()) else { return .failure(.init(reason: .frequency)) }
+        return .success(placement)
+    }
+
+    private var history: VxAdHistory { VxAdHistory(defaults: environment.defaults) }
+
+    private func freshAd(_ key: String) -> (any VxRewardedAd)? {
+        guard let entry = loaded[key], environment.now().timeIntervalSince(entry.date) < Self.lifetime else { return nil }
+        return entry.ad
+    }
+
+    // MARK: - Loading
+
+    private func updateConsent(_ provider: any VxAdsProvider) async {
+        consent = await provider.updateConsent()
+        if let isRequired = provider.isPrivacyOptionsRequired {
+            environment.defaults.set(isRequired, forKey: Self.privacyOptionsKey)
+        }
+        objectWillChange.send()
+    }
+
+    private func load(_ placement: VxAdsConfig.Placement, retries: Bool) async {
+        guard let provider = environment.provider() else { return }
+        if consent != .allowed {
+            await updateConsent(provider)
+        }
+        guard consent == .allowed else { return }
+
+        for pause in (retries ? Self.retryPauses : []) + [nil] {
+            // Premium, or switched off, while waiting.
+            guard case .success = check(placement.key) else { return }
+            do {
+                let ad = try await provider.loadRewarded(adUnitId: placement.adUnitId, isTest: environment.usesTestAds)
+                guard case .success = check(placement.key) else { return }
+                loaded[placement.key] = Loaded(ad: ad, date: environment.now())
+                objectWillChange.send()
+                return
+            } catch {
+                VxLogger.shared.warning("Ad \(placement.key) did not load: \(error.localizedDescription)")
+            }
+            guard let pause else { return }
+            await environment.sleep(pause)
+            if Task.isCancelled { return }
+        }
+    }
+
+    private func present(_ key: String) async -> VxRewardedAdResult {
+        let placement: VxAdsConfig.Placement
+        switch check(key) {
+        case .success(let value): placement = value
+        case .failure(let refusal): return .unavailable(refusal.reason)
+        }
+        guard !isPresenting, let presenter = environment.topViewController(), let provider = environment.provider()
+        else { return .unavailable(.busy) }
+        isPresenting = true
+        defer {
+            isPresenting = false
+            objectWillChange.send()
+        }
+
+        if freshAd(key) == nil {
+            loading[key]?.cancel()
+            loading[key] = nil
+            if consent == nil { await updateConsent(provider) }
+            if consent == .formRequired { consent = await provider.presentConsentForm(from: presenter) }
+            guard consent == .allowed else { return .unavailable(.noConsent) }
+            await load(placement, retries: false)
+        }
+        // Buying premium while the ad was loading wins.
+        if case .failure(let refusal) = check(key) { return .unavailable(refusal.reason) }
+        guard let ad = freshAd(key) else { return .unavailable(.noAd) }
+
+        loaded[key] = nil
+        history.recordShown(key, now: environment.now())
+        log("ad_shown", key)
+        do {
+            return try await ad.present(from: environment.topViewController() ?? presenter) ? .rewarded : .dismissed
+        } catch {
+            VxLogger.shared.warning("Ad \(key) could not be shown: \(error.localizedDescription)")
+            return .unavailable(.noAd)
+        }
+    }
+
+    private func hubStateChanged() {
+        if environment.isPremium() {
+            loading.values.forEach { $0.cancel() }
+            loaded = [:]
+        }
+        objectWillChange.send()
+    }
+
+    private func log(_ event: String, _ key: String, _ more: [String: Any] = [:]) {
+        environment.track(event, more.merging(["placement": key, "format": "rewarded"]) { value, _ in value })
+    }
+}
+
+// MARK: - Frequency
+
+/// When each placement was last shown, and how often on that local day.
+struct VxAdHistory {
+    let defaults: UserDefaults
+
+    private func countKey(_ key: String) -> String { "vx_ads_count_\(key)" }
+    private func dateKey(_ key: String) -> String { "vx_ads_last_\(key)" }
+
+    func allows(_ placement: VxAdsConfig.Placement, now: Date) -> Bool {
+        guard let last = defaults.object(forKey: dateKey(placement.key)) as? Date else { return true }
+        // A clock set back must not lock the ad until that date comes again.
+        if last <= now, now.timeIntervalSince(last) < placement.minInterval { return false }
+        return placement.dailyCap == 0 || shownToday(placement.key, now: now) < placement.dailyCap
+    }
+
+    func shownToday(_ key: String, now: Date) -> Int {
+        guard let last = defaults.object(forKey: dateKey(key)) as? Date, Calendar.current.isDate(last, inSameDayAs: now)
+        else { return 0 }
+        return defaults.integer(forKey: countKey(key))
+    }
+
+    func recordShown(_ key: String, now: Date) {
+        defaults.set(shownToday(key, now: now) + 1, forKey: countKey(key))
+        defaults.set(now, forKey: dateKey(key))
+    }
+}
+
+// MARK: - Live
+
+extension VxAds.Environment {
+    @MainActor static var live: Self {
+        Self(
+            provider: { VxProviderRegistry.shared.adsProvider },
+            remoteConfig: {
+                #if DEBUG
+                // Ads can be tried without touching the panel.
+                if let local = ProcessInfo.processInfo.environment["VX_ADS_CONFIG"] {
+                    return [VxAdsConfig.remoteConfigKey: local]
+                }
+                #endif
+                return VxHub.shared.remoteConfig
+            },
+            isPremium: { VxHub.shared.isPremium },
+            usesTestAds: usesTestAds,
+            defaults: .standard,
+            now: { Date() },
+            topViewController: { UIApplication.shared.topViewController() },
+            sleep: { try? await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) },
+            track: { VxHub.shared.trackEvent($0, properties: $1) }
+        )
+    }
+
+    /// Real ads only in a build from the store: clicking our own can close the AdMob account.
+    private static var usesTestAds: Bool {
+        #if DEBUG || targetEnvironment(simulator)
+        return true
+        #else
+        return Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
+        #endif
+    }
+}
+
+public extension VxHub {
+    /// Ads, for apps that link `VxHubAds`.
+    @MainActor var ads: VxAds { VxAds.shared }
+}
+#endif

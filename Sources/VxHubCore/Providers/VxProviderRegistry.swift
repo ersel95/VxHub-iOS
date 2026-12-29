@@ -15,6 +15,7 @@ public final class VxProviderRegistry: @unchecked Sendable {
     public var pushProvider: (any VxPushProvider)?
     public var facebookProvider: (any VxFacebookProvider)?
     public var bannerProvider: (any VxBannerProvider)?
+    public var adsProvider: (any VxAdsProvider)?
     #endif
 
     #if canImport(UIKit)
@@ -35,6 +36,7 @@ public final class VxProviderRegistry: @unchecked Sendable {
             "VxGoogleSignInRegistrar",
             "VxMediaRegistrar",
             "VxBannerRegistrar",
+            "VxAdsRegistrar",
         ]
         for name in registrars {
             guard let cls = NSClassFromString(name) else { continue }
