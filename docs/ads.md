@@ -36,7 +36,7 @@ Interstitial and banner are not built yet.
 6. Settings: show an "Ad Privacy" row while `ads.isPrivacyOptionsRequired`; it calls `ads.showPrivacyOptions()`.
 
 7. AdMob → the ad unit → Advanced settings → Server-side verification: `https://<hub>/api/v1/ads/admob/reward`.
-   **Without it no reward is ever given.** Its `ad_unit_id` must also be in the panel's `vx_ads`; the hub ignores every other ad unit.
+   It takes some minutes to work after saving. **Without it no reward is ever given.** Its `ad_unit_id` must also be in the panel's `vx_ads`; the hub ignores every other ad unit.
 
 ## How a reward is given
 
