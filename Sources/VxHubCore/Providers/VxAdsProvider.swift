@@ -29,10 +29,19 @@ public protocol VxAdsProvider: AnyObject, Sendable {
     func loadRewarded(adUnitId: String, isTest: Bool) async throws -> any VxRewardedAd
 }
 
+/// What the ad network sends to the hub, signed, when the ad was watched to the end.
+public struct VxAdVerification: Sendable {
+    /// The device's id on the hub.
+    public let vid: String
+    /// Names this one showing of this one ad.
+    public let nonce: String
+}
+
 /// A loaded ad. It can be shown once.
 @MainActor
 public protocol VxRewardedAd: AnyObject {
-    /// Returns after the ad was closed: whether the reward was earned.
-    func present(from viewController: UIViewController) async throws -> Bool
+    /// Returns after the ad was closed: whether the network's SDK says the reward was earned. That is only this device's
+    /// word; with a `verification` the network also tells the hub.
+    func present(from viewController: UIViewController, verification: VxAdVerification?) async throws -> Bool
 }
 #endif

@@ -103,8 +103,14 @@ private final class VxAdMobRewardedAd: NSObject, VxRewardedAd, FullScreenContent
         ad.fullScreenContentDelegate = self
     }
 
-    func present(from viewController: UIViewController) async throws -> Bool {
-        try await withCheckedThrowingContinuation { continuation in
+    func present(from viewController: UIViewController, verification: VxAdVerification?) async throws -> Bool {
+        if let verification {
+            let options = ServerSideVerificationOptions()
+            options.userIdentifier = verification.vid
+            options.customRewardText = verification.nonce
+            ad.serverSideVerificationOptions = options
+        }
+        return try await withCheckedThrowingContinuation { continuation in
             self.continuation = continuation
             ad.present(from: viewController) { [weak self] in self?.isEarned = true }
         }

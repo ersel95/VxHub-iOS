@@ -5,7 +5,11 @@ import XCTest
 @MainActor
 private final class FakeAd: VxRewardedAd {
     var earned = true
-    func present(from viewController: UIViewController) async throws -> Bool { earned }
+    var onPresent: (VxAdVerification?) -> Void = { _ in }
+    func present(from viewController: UIViewController, verification: VxAdVerification?) async throws -> Bool {
+        onPresent(verification)
+        return earned
+    }
 }
 
 @MainActor
@@ -21,6 +25,7 @@ private final class FakeProvider: VxAdsProvider {
     var consentUpdates = 0
     var loads: [(unit: String, isTest: Bool)] = []
     var onLoad: () -> Void = {}
+    var verifications: [VxAdVerification?] = []
 
     func updateConsent() async -> VxAdsConsent {
         consentUpdates += 1
@@ -35,6 +40,7 @@ private final class FakeProvider: VxAdsProvider {
         if failures > 0 { failures -= 1; throw URLError(.notConnectedToInternet) }
         let ad = FakeAd()
         ad.earned = earned
+        ad.onPresent = { self.verifications.append($0) }
         return ad
     }
 }
@@ -49,6 +55,10 @@ final class VxAdsTests: XCTestCase {
     private var isPremium = false
     private var now = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 29, hour: 12))!
     private var events: [String] = []
+    private var vid: String? = "vid-1"
+    /// The hub's answers, the last one repeated.
+    private var confirmations = [true]
+    private var asked: [String] = []
 
     override func setUp() async throws {
         defaults = UserDefaults(suiteName: suite)
@@ -68,7 +78,11 @@ final class VxAdsTests: XCTestCase {
         return VxAds(environment: .init(
             provider: { self.provider }, remoteConfig: { self.config }, isPremium: { self.isPremium }, usesTestAds: testAds,
             defaults: defaults, now: { self.now }, topViewController: { screen }, sleep: { _ in },
-            track: { event, _ in self.events.append(event) }))
+            track: { event, _ in self.events.append(event) }, vid: { self.vid },
+            isConfirmed: { nonce in
+                self.asked.append(nonce)
+                return self.confirmations.count > 1 ? self.confirmations.removeFirst() : self.confirmations[0]
+            }))
     }
 
     private func settle() async { for _ in 0..<200 { await Task.yield() } }
@@ -86,6 +100,40 @@ final class VxAdsTests: XCTestCase {
         XCTAssertFalse(ads.canOffer(key), "an ad is shown once")
         XCTAssertEqual(events, ["ad_shown", "ad_rewarded"])
         XCTAssertEqual(provider?.loads.map(\.unit), ["unit-1"])
+    }
+
+    func testTheRewardWaitsForTheHub() async {
+        confirmations = [false, false, true]
+        let result = await makeAds().showRewarded(key)
+        XCTAssertEqual(result, .rewarded)
+        XCTAssertEqual(asked.count, 3)
+        XCTAssertEqual(provider?.verifications.first??.vid, "vid-1")
+        XCTAssertEqual(Set(asked), [provider?.verifications.first??.nonce])
+    }
+
+    func testWithoutTheHubsConfirmationThereIsNoReward() async {
+        confirmations = [false]
+        let ads = makeAds()
+        let result = await ads.showRewarded(key)
+        XCTAssertEqual(result, .unavailable(.unconfirmed))
+        XCTAssertEqual(events, ["ad_shown", "ad_failed"])
+        _ = await ads.showRewarded(key)
+        XCTAssertEqual(Set(asked).count, 2, "every showing has its own nonce")
+    }
+
+    func testNoAdBeforeTheDeviceIsKnownToTheHub() async {
+        vid = nil
+        let result = await makeAds().showRewarded(key)
+        XCTAssertEqual(result, .unavailable(.disabled))
+        XCTAssertEqual(provider?.verifications.count, 0)
+    }
+
+    func testGooglesDemoAdsAreNotConfirmed() async {
+        confirmations = [false]
+        let result = await makeAds(testAds: true).showRewarded(key)
+        XCTAssertEqual(result, .rewarded)
+        XCTAssertEqual(asked, [])
+        XCTAssertNil(provider?.verifications.first ?? nil)
     }
 
     func testClosingEarlyEarnsNothing() async {

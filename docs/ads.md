@@ -35,11 +35,22 @@ Interstitial and banner are not built yet.
 5. AdMob → Privacy & messaging: create the European regulations message for the app. Without it people in the EU get no ads.
 6. Settings: show an "Ad Privacy" row while `ads.isPrivacyOptionsRequired`; it calls `ads.showPrivacyOptions()`.
 
+7. AdMob → the ad unit → Advanced settings → Server-side verification: `https://<hub>/api/v1/ads/admob/reward`.
+   It takes some minutes to work after saving. **Without it no reward is ever given.** Its `ad_unit_id` must also be in the panel's `vx_ads`; the hub ignores every other ad unit.
+
+## How a reward is given
+
+1. The SDK shows the ad with the device's id and a new nonce.
+2. Google calls the hub, signed. The hub checks the signature and the ad unit, and stores the reward once.
+3. The SDK asks the hub about the nonce for up to 15 seconds. Only a yes makes `showRewarded` return `.rewarded`; otherwise it
+   is `.unavailable(.unconfirmed)`. Nothing the app sends can create a reward on the hub.
+
 ## What the SDK decides
 
 - Premium users never cause a request, a form or an ad.
 - Google's consent form appears when the person picks an ad, not before.
-- Debug, simulator and TestFlight builds always load Google's demo ad.
+- Debug builds on a device and TestFlight load Google's demo ad. Google confirms those to nobody, so there the device's word counts.
+  Simulators load the app's own ad unit, for which Google shows them test ads: there the confirmation can be tried.
 - Events: `ad_shown`, `ad_rewarded`, `ad_failed` (`placement`, `format`, `reason`).
 
 To see the EU consent form from anywhere, set `VX_ADS_EEA=1` in a debug build. To try it without the panel, set the environment variable `VX_ADS_CONFIG` to the JSON above in a debug build.

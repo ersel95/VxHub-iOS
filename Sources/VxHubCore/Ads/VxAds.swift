@@ -3,7 +3,7 @@ import Combine
 import UIKit
 
 public enum VxRewardedAdResult: Equatable, Sendable {
-    /// Watched to the end: give the reward.
+    /// Watched to the end, and Google confirmed it to the hub: give the reward.
     case rewarded
     /// Closed too early: no reward.
     case dismissed
@@ -22,6 +22,8 @@ public enum VxAdUnavailableReason: String, Sendable {
     case noAd = "no_ad"
     /// Another ad is on screen, or there is no screen to show one on.
     case busy
+    /// Watched to the end on this device, but Google did not confirm it to the hub in time: no reward.
+    case unconfirmed
 }
 
 /// Ads, driven by the `vx_ads` remote config. Nothing happens before the app calls `prepare`: no SDK start, no request,
@@ -41,6 +43,10 @@ public final class VxAds: ObservableObject {
         var topViewController: @MainActor () -> UIViewController?
         var sleep: @Sendable (TimeInterval) async -> Void
         var track: @MainActor (_ event: String, _ properties: [String: Any]) -> Void
+        /// The device's id on the hub, nil until it registered.
+        var vid: @MainActor () -> String?
+        /// Asks the hub whether Google confirmed the ad.
+        var isConfirmed: @MainActor (_ nonce: String) async -> Bool
     }
 
     private struct Loaded {
@@ -51,6 +57,8 @@ public final class VxAds: ObservableObject {
     /// Google's ads expire after an hour.
     private static let lifetime: TimeInterval = 60 * 60
     private static let retryPauses: [TimeInterval] = [5, 20, 60, 180]
+    /// Google calls the hub when the reward is earned, and up to five more times a second apart when that fails.
+    private static let confirmationPauses: [TimeInterval] = [0, 1, 1, 1, 2, 2, 3, 5]
 
     private static let privacyOptionsKey = "vx_ads_privacy_options_required"
 
@@ -201,16 +209,33 @@ public final class VxAds: ObservableObject {
         // Buying premium while the ad was loading wins.
         if case .failure(let refusal) = check(key) { return .unavailable(refusal.reason) }
         guard let ad = freshAd(key) else { return .unavailable(.noAd) }
+        // Google's demo ads belong to Google and are never confirmed; they are only in builds outside the store.
+        var verification: VxAdVerification?
+        if !environment.usesTestAds {
+            guard let vid = environment.vid() else { return .unavailable(.disabled) }
+            verification = VxAdVerification(vid: vid, nonce: UUID().uuidString.lowercased())
+        }
 
         loaded[key] = nil
         history.recordShown(key, now: environment.now())
         log("ad_shown", key)
         do {
-            return try await ad.present(from: environment.topViewController() ?? presenter) ? .rewarded : .dismissed
+            let screen = environment.topViewController() ?? presenter
+            guard try await ad.present(from: screen, verification: verification) else { return .dismissed }
+            guard let verification else { return .rewarded }
+            return await isConfirmed(verification.nonce) ? .rewarded : .unavailable(.unconfirmed)
         } catch {
             VxLogger.shared.warning("Ad \(key) could not be shown: \(error.localizedDescription)")
             return .unavailable(.noAd)
         }
+    }
+
+    private func isConfirmed(_ nonce: String) async -> Bool {
+        for pause in Self.confirmationPauses {
+            if pause > 0 { await environment.sleep(pause) }
+            if await environment.isConfirmed(nonce) { return true }
+        }
+        return false
     }
 
     private func hubStateChanged() {
@@ -275,13 +300,18 @@ extension VxAds.Environment {
             now: { Date() },
             topViewController: { UIApplication.shared.topViewController() },
             sleep: { try? await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) },
-            track: { VxHub.shared.trackEvent($0, properties: $1) }
+            track: { VxHub.shared.trackEvent($0, properties: $1) },
+            vid: { VxHub.shared.deviceInfo?.vid },
+            isConfirmed: { (try? await VxNetworkManager().isAdRewarded(nonce: $0)) ?? false }
         )
     }
 
     /// Real ads only in a build from the store: clicking our own can close the AdMob account.
+    /// Simulators load the app's own ad unit, for which Google shows them test ads: so the confirmation can be tried.
     private static var usesTestAds: Bool {
-        #if DEBUG || targetEnvironment(simulator)
+        #if targetEnvironment(simulator)
+        return false
+        #elseif DEBUG
         return true
         #else
         return Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
