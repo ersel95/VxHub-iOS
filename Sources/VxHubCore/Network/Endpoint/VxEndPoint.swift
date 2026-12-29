@@ -26,6 +26,7 @@ internal enum VxHubApi: @unchecked Sendable {
     case deleteDevice
     case getTicketsUnseenStatus
     case claimRetentionCoin
+    case adReward(nonce: String)
     case getAppStoreVersion
     case afterPurchaseCheck(transactionId: String, productId: String)
     case restoreVerification
@@ -112,6 +113,8 @@ extension VxHubApi: EndPointType {
             return "device"
         case .claimRetentionCoin:
             return "device/retention/claim"
+        case .adReward(let nonce):
+            return "ads/reward/\(nonce)"
         case .getAppStoreVersion:
              return ""
         case .afterPurchaseCheck:
@@ -166,7 +169,7 @@ extension VxHubApi: EndPointType {
         switch self {
         case .deviceRegister, .validatePurchase, .socialLogin, .usePromoCode, .sendConversationInfo, .startSupportChat, .createNewMessage, .approveQrLogin, .claimRetentionCoin, .afterPurchaseCheck, .restoreVerification, .sessionEvents, .sessionStart, .sessionEnd, .spendCoins:
             return .post
-        case .getProducts, .getTickets, .supportChatUpdates, .supportChatConfig, .getTicketsUnseenStatus, .getAppStoreVersion:
+        case .getProducts, .getTickets, .supportChatUpdates, .supportChatConfig, .getTicketsUnseenStatus, .adReward, .getAppStoreVersion:
             return .get
         case .supportChatConsent, .pushToken:
             return .put
@@ -225,7 +228,7 @@ extension VxHubApi: EndPointType {
     
     var task: HTTPTask {
         switch self {
-        case .getProducts, .getTickets, .deleteDevice, .getTicketsUnseenStatus, .claimRetentionCoin, .getAppStoreVersion:
+        case .getProducts, .getTickets, .deleteDevice, .getTicketsUnseenStatus, .claimRetentionCoin, .adReward, .getAppStoreVersion:
             return .requestParametersAndHeaders(bodyParameters: .none, bodyEncoding: .urlEncoding, urlParameters: .none, additionHeaders: headers)
         case .deviceRegister:
             guard let deviceConfig = VxHub.shared.deviceConfig else {

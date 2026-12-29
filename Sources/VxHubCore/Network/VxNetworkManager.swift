@@ -515,6 +515,15 @@ public class VxNetworkManager : @unchecked Sendable {
         }
     }
 
+    // MARK: - Ad Reward
+
+    /// Whether Google told the hub that the ad shown under `nonce` was watched to the end.
+    func isAdRewarded(nonce: String) async throws -> Bool {
+        struct Answer: Decodable { let rewarded: Bool }
+        let (data, response) = try await router.request(.adReward(nonce: nonce))
+        return try decodeResponse(Answer.self, data: data, response: response).rewarded
+    }
+
     // MARK: - Get App Store Version (Async)
 
     func getAppStoreVersion() async throws -> String? {
